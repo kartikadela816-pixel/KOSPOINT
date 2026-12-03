@@ -201,7 +201,6 @@ public function test_pencari_dapat_mengirim_pembayaran(): void
     Storage::disk('public')->assertExists($payment->bukti_pembayaran);
 }
 
-
 public function test_admin_dapat_menyetujui_pembayaran(): void
 {
     // Membuat akun pemilik, pencari, dan admin
@@ -287,6 +286,86 @@ public function test_admin_dapat_menyetujui_pembayaran(): void
     $this->assertDatabaseHas('notifications', [
         'id_user' => $pencari->id,
         'judul' => 'Pembayaran Berhasil',
+        'tipe' => 'pembayaran',
+    ]);
+}
+
+
+public function test_admin_dapat_menolak_pembayaran(): void
+{
+    $pemilik = User::factory()->create([
+        'role' => 'pemilik',
+    ]);
+
+    $pencari = User::factory()->create([
+        'role' => 'pencari',
+    ]);
+
+    $admin = User::factory()->create([
+        'role' => 'admin',
+    ]);
+
+    $kos = Kos::create([
+        'id_pemilik' => $pemilik->id,
+        'nama_kos' => 'Kos Pengujian',
+        'jenis_kos' => 'putri',
+        'alamat' => 'Banyuwangi',
+        'status_kos' => 'aktif',
+    ]);
+
+    $kamar = KamarKos::create([
+        'id_kos' => $kos->id,
+        'nomor_kamar' => '101',
+        'harga_per_bulan' => 800000,
+        'uang_jaminan' => 0,
+        'jenis_kamar_mandi' => 'luar',
+        'status_kamar' => 'terisi',
+    ]);
+
+    $booking = Booking::create([
+        'id_pencari' => $pencari->id,
+        'id_kamar' => $kamar->id,
+        'tanggal_booking' => now(),
+        'tanggal_masuk_rencana' => now()->toDateString(),
+        'lama_sewa_bulan' => 1,
+        'status_booking' => 'diterima',
+    ]);
+
+    $rental = Rental::create([
+        'id_booking' => $booking->id,
+        'id_pencari' => $pencari->id,
+        'id_kamar' => $kamar->id,
+        'tanggal_mulai' => now()->toDateString(),
+        'tanggal_selesai' => now()->addMonth()->toDateString(),
+        'harga_per_bulan' => 800000,
+        'uang_jaminan' => 0,
+        'status_sewa' => 'aktif',
+        'status_perpanjangan' => 'tidak_ada',
+    ]);
+
+    $payment = Payment::create([
+        'id_sewa' => $rental->id,
+        'id_pencari' => $pencari->id,
+        'jumlah_bayar' => 800000,
+        'metode_pembayaran' => 'Transfer Bank',
+        'bukti_pembayaran' => 'bukti-pembayaran/bukti.jpg',
+        'tanggal_bayar' => now(),
+        'status_pembayaran' => 'menunggu',
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->patch(route('admin.payments.reject', $payment->id));
+
+    $response->assertRedirect(route('admin.payments.index'));
+
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment->id,
+        'status_pembayaran' => 'ditolak',
+    ]);
+
+    $this->assertDatabaseHas('notifications', [
+        'id_user' => $pencari->id,
+        'judul' => 'Pembayaran Ditolak',
         'tipe' => 'pembayaran',
     ]);
 }
