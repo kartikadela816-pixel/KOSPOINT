@@ -7,6 +7,7 @@ use App\Models\Rental;
 use App\Models\Notification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class PaymentController extends Controller
 {
@@ -80,18 +81,32 @@ class PaymentController extends Controller
 // Menyetujui pembayaran
 public function approve($id)
 {
-    $payment = Payment::findOrFail($id);
+    DB::transaction(function () use ($id) {
 
-    $payment->update([
-        'status_pembayaran' => 'berhasil',
-    ]);
+        $payment = Payment::where('id', $id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-    Notification::create([
-        'id_user' => $payment->id_pencari,
-        'judul' => 'Pembayaran Berhasil',
-        'pesan' => 'Pembayaran sebesar Rp' . number_format($payment->jumlah_bayar, 0, ',', '.') . ' telah disetujui oleh admin.',
-        'tipe' => 'pembayaran',
-    ]);
+        // Pastikan pembayaran masih menunggu
+        if ($payment->status_pembayaran !== 'menunggu') {
+            abort(422, 'Pembayaran sudah diproses sebelumnya.');
+        }
+
+        // Ubah status pembayaran
+        $payment->update([
+            'status_pembayaran' => 'berhasil',
+        ]);
+
+        // Buat notifikasi untuk pencari
+        Notification::create([
+            'id_user' => $payment->id_pencari,
+            'judul' => 'Pembayaran Berhasil',
+            'pesan' => 'Pembayaran sebesar Rp'
+                . number_format($payment->jumlah_bayar, 0, ',', '.')
+                . ' telah disetujui oleh admin.',
+            'tipe' => 'pembayaran',
+        ]);
+    });
 
     return redirect()->route('admin.payments.index')
         ->with('success', 'Pembayaran berhasil disetujui.');
@@ -102,18 +117,32 @@ public function approve($id)
 // Menolak pembayaran
 public function reject($id)
 {
-    $payment = Payment::findOrFail($id);
+    DB::transaction(function () use ($id) {
 
-    $payment->update([
-        'status_pembayaran' => 'ditolak',
-    ]);
+        $payment = Payment::where('id', $id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-    Notification::create([
-        'id_user' => $payment->id_pencari,
-        'judul' => 'Pembayaran Ditolak',
-        'pesan' => 'Pembayaran sebesar Rp' . number_format($payment->jumlah_bayar, 0, ',', '.') . ' ditolak oleh admin. Silakan periksa kembali bukti pembayaran.',
-        'tipe' => 'pembayaran',
-    ]);
+        // Pastikan pembayaran masih menunggu
+        if ($payment->status_pembayaran !== 'menunggu') {
+            abort(422, 'Pembayaran sudah diproses sebelumnya.');
+        }
+
+        // Ubah status pembayaran
+        $payment->update([
+            'status_pembayaran' => 'ditolak',
+        ]);
+
+        // Buat notifikasi untuk pencari
+        Notification::create([
+            'id_user' => $payment->id_pencari,
+            'judul' => 'Pembayaran Ditolak',
+            'pesan' => 'Pembayaran sebesar Rp'
+                . number_format($payment->jumlah_bayar, 0, ',', '.')
+                . ' ditolak oleh admin. Silakan periksa kembali bukti pembayaran.',
+            'tipe' => 'pembayaran',
+        ]);
+    });
 
     return redirect()->route('admin.payments.index')
         ->with('success', 'Pembayaran berhasil ditolak.');
