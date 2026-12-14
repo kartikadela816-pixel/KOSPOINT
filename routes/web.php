@@ -1,3 +1,4 @@
+
 <?php
 
 use Illuminate\Support\Facades\Route;
@@ -13,7 +14,6 @@ use App\Http\Controllers\KamarController;
 
 // BERANDA DAN PENCARIAN
 
-// Query data kos untuk beranda dan pencarian
 $buatQueryKos = function (Request $request) {
     return Kos::query()
         ->where('status_kos', 'aktif')
@@ -69,7 +69,7 @@ Route::get('/', function (Request $request) use ($buatQueryKos) {
     ]);
 })->name('beranda');
 
-// Halaman pencarian terpisah
+// Halaman pencarian
 Route::get('/cari-kos', function (Request $request) use ($buatQueryKos) {
     $kos = $buatQueryKos($request)
         ->latest()
@@ -108,47 +108,91 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])
         ->name('logout');
 
-    // Profil
-    Route::get('/profil', [ProfilController::class, 'edit'])->name('profil.edit');
-    Route::put('/profil', [ProfilController::class, 'update'])->name('profil.update');
-    Route::put('/profil/password', [ProfilController::class, 'password'])->name('profil.password');
+    // Profil - semua role, selama akunnya masih aktif
+    Route::middleware('role:pencari,pemilik,admin,super_admin')->group(function () {
+        Route::get('/profil', [ProfilController::class, 'edit'])
+            ->name('profil.edit');
 
-    // Dashboard Pemilik
-    Route::get('/pemilik/dashboard', function () {
-        abort_unless(auth()->user()->isPemilik(), 403);
-        return app(DashboardController::class)->pemilik();
-    })->name('pemilik.dashboard');
+        Route::put('/profil', [ProfilController::class, 'update'])
+            ->name('profil.update');
 
-    // Dashboard Admin
-    Route::get('/admin/dashboard', function () {
-        abort_unless(auth()->user()->isAdmin(), 403);
-        return app(DashboardController::class)->admin();
-    })->name('admin.dashboard');
-
-    // 1. Kelola Pengguna - Admin
-    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::resource('pengguna', PenggunaController::class)->except(['show']);
+        Route::put('/profil/password', [ProfilController::class, 'password'])
+            ->name('profil.password');
     });
 
-    // 2. Kelola Kos dan Kamar - Admin
-    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::resource('kos', KosController::class);
 
-        Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])->name('kos.kamar.create');
-        Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])->name('kos.kamar.store');
-        Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])->name('kamar.edit');
-        Route::put('kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
-        Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
-    });
+    // DASHBOARD PEMILIK
+    Route::get('/pemilik/dashboard', [DashboardController::class, 'pemilik'])
+        ->middleware('role:pemilik')
+        ->name('pemilik.dashboard');
 
-    // 3. Kelola Kos dan Kamar - Pemilik
-    Route::middleware('role:pemilik')->prefix('pemilik')->name('pemilik.')->group(function () {
-        Route::resource('kos', KosController::class);
 
-        Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])->name('kos.kamar.create');
-        Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])->name('kos.kamar.store');
-        Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])->name('kamar.edit');
-        Route::put('kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
-        Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
-    });
+    // DASHBOARD ADMIN
+    Route::get('/admin/dashboard', [DashboardController::class, 'admin'])
+        ->middleware('role:admin')
+        ->name('admin.dashboard');
+
+
+    // DASHBOARD SUPER ADMIN
+    Route::get('/super-admin/dashboard', [DashboardController::class, 'superAdmin'])
+        ->middleware('role:super_admin')
+        ->name('super_admin.dashboard');
+
+
+    // KELOLA PENGGUNA - ADMIN DAN SUPER ADMIN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+            Route::resource('pengguna', PenggunaController::class)
+                ->except(['show']);
+        });
+
+
+    // KELOLA KOS DAN KAMAR - ADMIN DAN SUPER ADMIN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+            Route::resource('kos', KosController::class);
+
+            Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
+                ->name('kos.kamar.create');
+
+            Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])
+                ->name('kos.kamar.store');
+
+            Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])
+                ->name('kamar.edit');
+
+            Route::put('kamar/{kamar}', [KamarController::class, 'update'])
+                ->name('kamar.update');
+
+            Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
+                ->name('kamar.destroy');
+        });
+
+
+    // KELOLA KOS DAN KAMAR - PEMILIK
+    Route::middleware('role:pemilik')
+        ->prefix('pemilik')
+        ->name('pemilik.')
+        ->group(function () {
+            Route::resource('kos', KosController::class);
+
+            Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
+                ->name('kos.kamar.create');
+
+            Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])
+                ->name('kos.kamar.store');
+
+            Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])
+                ->name('kamar.edit');
+
+            Route::put('kamar/{kamar}', [KamarController::class, 'update'])
+                ->name('kamar.update');
+
+            Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
+                ->name('kamar.destroy');
+        });
 });

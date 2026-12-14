@@ -5,38 +5,71 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\KelolaKos;
 use App\Models\Kos;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/**
- * CRUD pengguna. Hanya untuk admin (dibatasi di routes).
- */
 class PenggunaController extends Controller
 {
     use KelolaKos;
+
+    private function roleOptions(): array
+    {
+        if (auth()->user()->isSuperAdmin()) {
+            return [
+                'admin' => 'Admin',
+                'pemilik' => 'Pemilik Kos',
+                'pencari' => 'Pencari Kos',
+            ];
+        }
+
+        return [
+            'pemilik' => 'Pemilik Kos',
+            'pencari' => 'Pencari Kos',
+        ];
+    }
+
+    private function roleDiizinkan(): array
+    {
+        return array_keys($this->roleOptions());
+    }
 
     public function index(Request $request)
     {
         $pengguna = User::query()
             ->withCount('kos')
+            ->whereIn('role', auth()->user()->isSuperAdmin()
+                ? ['super_admin', 'admin', 'pemilik', 'pencari']
+                : ['pemilik', 'pencari'])
             ->when($request->query('q'), function ($query, $kata) {
                 $query->where(function ($w) use ($kata) {
                     $w->where('name', 'like', "%{$kata}%")
-                      ->orWhere('email', 'like', "%{$kata}%");
+                        ->orWhere('email', 'like', "%{$kata}%");
                 });
             })
-            ->when($request->query('role'), fn ($query, $role) => $query->where('role', $role))
+            ->when(
+                in_array($request->query('role'), auth()->user()->isSuperAdmin()
+                    ? ['super_admin', 'admin', 'pemilik', 'pencari']
+                    : ['pemilik', 'pencari'], true),
+                fn ($query) => $query->where('role', $request->query('role'))
+            )
             ->latest()
             ->paginate(10)
             ->withQueryString();
 
-        return view('admin.pengguna.index', ['pengguna' => $pengguna]);
+        return view('admin.pengguna.index', [
+            'pengguna' => $pengguna,
+        ]);
     }
 
     public function create()
     {
         return view('admin.pengguna.create', [
-            'pengguna' => new User(['role' => 'pencari', 'status_akun' => 'aktif']),
+            'pengguna' => new User([
+                'role' => 'pencari',
+                'status_akun' => 'aktif',
+            ]),
+            'roleOptions' => $this->roleOptions(),
         ]);
     }
 
@@ -46,7 +79,7 @@ class PenggunaController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in(['admin', 'pemilik', 'pencari'])],
+            'role' => ['required', Rule::in($this->roleDiizinkan())],
             'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
         ], $this->pesan(), $this->atribut());
@@ -59,29 +92,54 @@ class PenggunaController extends Controller
 
     public function edit(string $pengguna)
     {
-        return view('admin.pengguna.edit', ['pengguna' => User::findOrFail($pengguna)]);
+        $pengguna = User::findOrFail($pengguna);
+
+        abort_if($pengguna->role === 'super_admin', 403);
+
+        abort_unless(
+            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            403
+        );
+
+        return view('admin.pengguna.edit', [
+            'pengguna' => $pengguna,
+            'roleOptions' => $this->roleOptions(),
+        ]);
     }
 
     public function update(Request $request, string $pengguna)
     {
         $pengguna = User::findOrFail($pengguna);
 
-        // Admin tidak boleh menurunkan atau menonaktifkan akunnya sendiri.
-        // (Kolom itu dinonaktifkan di form, jadi nilainya diisi di sini.)
-        if ($pengguna->id === auth()->id()) {
-            $request->merge(['role' => 'admin', 'status_akun' => 'aktif']);
-        }
+        // Akun Super Admin tidak dikelola melalui CRUD pengguna biasa.
+        abort_if($pengguna->role === 'super_admin', 403);
+
+        abort_unless(
+            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            403
+        );
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($pengguna->id)],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($pengguna->id),
+            ],
             'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in(['admin', 'pemilik', 'pencari'])],
+            'role' => ['required', Rule::in($this->roleDiizinkan())],
             'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'password' => ['nullable', 'string', 'min:6', 'confirmed'],
         ], $this->pesan(), $this->atribut());
 
-        // Password hanya diganti jika diisi.
+        // Pemilik yang masih punya kos tidak boleh diubah ke role lain.
+        if ($pengguna->role === 'pemilik' && $data['role'] !== 'pemilik' && $pengguna->kos()->exists()) {
+            return back()->withInput()->withErrors([
+                'role' => 'Pemilik ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu.',
+            ]);
+        }
+
         if (empty($data['password'])) {
             unset($data['password']);
         }
@@ -96,16 +154,34 @@ class PenggunaController extends Controller
     {
         $pengguna = User::findOrFail($pengguna);
 
+        // Super Admin tidak boleh dihapus melalui CRUD ini.
+        abort_if($pengguna->role === 'super_admin', 403);
+
+        abort_unless(
+            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            403
+        );
+
         if ($pengguna->id === auth()->id()) {
-            return back()->with('galat', 'Anda tidak bisa menghapus akun Anda sendiri.');
+            return back()->with('galat', 'Anda tidak bisa menghapus akun sendiri.');
         }
 
-        // Relasi kos ke pemilik bersifat restrict, jadi pemilik yang masih punya kos tidak bisa dihapus.
         if (Kos::withTrashed()->where('id_pemilik', $pengguna->id)->exists()) {
-            return back()->with('galat', 'Pengguna ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu, atau nonaktifkan akunnya.');
+            return back()->with(
+                'galat',
+                'Pengguna ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu, atau nonaktifkan akunnya.'
+            );
         }
 
-        $pengguna->delete();
+        // Pengguna yang masih memiliki data transaksi tidak bisa dihapus.
+        try {
+            $pengguna->delete();
+        } catch (QueryException) {
+            return back()->with(
+                'galat',
+                'Pengguna ini masih memiliki data terkait (misalnya booking). Nonaktifkan akunnya saja.'
+            );
+        }
 
         return redirect()->route('admin.pengguna.index')
             ->with('sukses', 'Pengguna berhasil dihapus.');

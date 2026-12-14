@@ -9,16 +9,16 @@ use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
-public function showRegister(Request $request)
-{
-    $role = $request->query('role', 'pencari');
+    public function showRegister(Request $request)
+    {
+        $role = $request->query('role', 'pencari');
 
-    if (!in_array($role, ['pencari', 'pemilik'])) {
-        $role = 'pencari';
+        if (! in_array($role, ['pencari', 'pemilik'])) {
+            $role = 'pencari';
+        }
+
+        return view('auth.register', compact('role'));
     }
-
-    return view('auth.register', compact('role'));
-}
 
     public function register(Request $request)
     {
@@ -40,7 +40,7 @@ public function showRegister(Request $request)
         ]);
 
         Auth::login($user);
-$request->session()->regenerate();
+        $request->session()->regenerate();
 
         return $this->redirectByRole($user);
     }
@@ -89,12 +89,16 @@ $request->session()->regenerate();
 
     private function redirectByRole($user)
     {
-        if ($user->role === 'pemilik') {
-            return redirect()->route('pemilik.dashboard');
+        if ($user->role === 'super_admin') {
+            return redirect()->route('super_admin.dashboard');
         }
 
         if ($user->role === 'admin') {
             return redirect()->route('admin.dashboard');
+        }
+
+        if ($user->role === 'pemilik') {
+            return redirect()->route('pemilik.dashboard');
         }
 
         return redirect()->route('beranda');

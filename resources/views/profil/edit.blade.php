@@ -8,6 +8,7 @@
     $namaPeran = match ($pengguna->role) {
         'pemilik' => 'Pemilik Kos',
         'admin' => 'Admin',
+        'super_admin' => 'Super Admin',
         default => 'Pencari Kos',
     };
     $pembungkus = $pengguna->isPencari() ? 'mx-auto max-w-3xl px-4 py-8' : '';

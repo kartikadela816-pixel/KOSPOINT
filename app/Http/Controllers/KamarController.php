@@ -80,7 +80,7 @@ class KamarController extends Controller
     private function kamarQuery()
     {
         return KamarKos::whereHas('kos', function ($query) {
-            if (! auth()->user()->isAdmin()) {
+            if (! auth()->user()->isAdminOrSuperAdmin()) {
                 $query->where('id_pemilik', auth()->id());
             }
         });
@@ -94,7 +94,7 @@ class KamarController extends Controller
                 Rule::unique('kamar_kos', 'nomor_kamar')->where('id_kos', $idKos)->ignore($abaikanId),
             ],
             'nama_kamar' => ['nullable', 'string', 'max:255'],
-            'harga_per_bulan' => ['required', 'numeric', 'min:0', 'max:9999999999'],
+            'harga_per_bulan' => ['required', 'numeric', 'min:1', 'max:9999999999'],
             'uang_jaminan' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'jenis_kamar_mandi' => ['required', Rule::in(['dalam', 'luar'])],
             'status_kamar' => ['required', Rule::in(['tersedia', 'dipesan', 'terisi', 'nonaktif'])],

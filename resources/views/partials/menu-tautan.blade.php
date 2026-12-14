@@ -14,6 +14,8 @@
 @auth
     @if (auth()->user()->isPemilik())
         <a href="{{ route('pemilik.dashboard') }}" class="{{ $kelasTautan }} {{ request()->routeIs('pemilik.*') ? 'text-brand-700' : '' }}">Dashboard</a>
+    @elseif (auth()->user()->isSuperAdmin())
+        <a href="{{ route('super_admin.dashboard') }}" class="{{ $kelasTautan }} {{ request()->routeIs('super_admin.*') ? 'text-brand-700' : '' }}">Dashboard</a>
     @elseif (auth()->user()->isAdmin())
         <a href="{{ route('admin.dashboard') }}" class="{{ $kelasTautan }} {{ request()->routeIs('admin.*') ? 'text-brand-700' : '' }}">Dashboard</a>
     @endif

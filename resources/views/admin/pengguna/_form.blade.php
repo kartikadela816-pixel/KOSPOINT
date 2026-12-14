@@ -1,5 +1,11 @@
 {{-- Variabel: $pengguna, $batal, $baru (true saat tambah) --}}
-@php $diriSendiri = $pengguna->exists && $pengguna->id === auth()->id(); @endphp
+@php
+    $diriSendiri = $pengguna->exists && $pengguna->id === auth()->id();
+    $roleOptions = $roleOptions ?? [
+        'pemilik' => 'Pemilik Kos',
+        'pencari' => 'Pencari Kos',
+    ];
+@endphp
 
 <div class="space-y-4">
     <section class="kp-kartu p-5">
@@ -7,8 +13,8 @@
             <x-field name="name" label="Nama" required :value="$pengguna->name" />
             <x-field name="email" label="Email" type="email" required :value="$pengguna->email" />
             <x-field name="nomor_hp" label="Nomor HP" type="tel" :value="$pengguna->nomor_hp" />
-            <x-select name="role" label="Role" required :options="['admin' => 'Admin', 'pemilik' => 'Pemilik Kos', 'pencari' => 'Pencari Kos']" :value="$pengguna->role"
-                      :disabled="$diriSendiri" />
+<x-select name="role" label="Role" required :options="$roleOptions" :value="$pengguna->role"
+          :disabled="$diriSendiri" />
             <x-select name="status_akun" label="Status akun" required :options="['aktif' => 'Aktif', 'nonaktif' => 'Nonaktif']" :value="$pengguna->status_akun"
                       :disabled="$diriSendiri" />
             @if ($diriSendiri)
