@@ -16,7 +16,7 @@
 
     @forelse ($notifications as $notification)
         <div class="mb-4 rounded-xl border p-5 shadow-sm
-            {{ $notification->dibaca ? 'bg-white border-gray-200' : 'bg-blue-50 border-blue-200' }}">
+            {{ $notification->dibaca ? 'bg-white border-gray-200' : 'bg-emerald-50 border-emerald-200' }}">
 
             <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
 
@@ -27,7 +27,7 @@
                         </h2>
 
                         @if (!$notification->dibaca)
-                            <span class="text-xs bg-blue-600 text-white px-2 py-1 rounded-full">
+                            <span class="text-xs bg-emerald-600 text-white px-2 py-1 rounded-full">
                                 Baru
                             </span>
                         @endif
@@ -48,7 +48,7 @@
                         @method('PATCH')
 
                         <button type="submit"
-                            class="text-sm bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                            class="text-sm bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-lg transition">
                             Tandai dibaca
                         </button>
                     </form>

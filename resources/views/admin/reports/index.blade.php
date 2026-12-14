@@ -4,7 +4,7 @@
 <div class="max-w-4xl mx-auto px-4 py-8">
 
     <div class="mb-8">
-        <p class="text-sm font-semibold text-blue-700 mb-2">KOSPOINT • ADMIN</p>
+        <p class="text-sm font-semibold text-emerald-700 mb-2">KOSPOINT • ADMIN</p>
         <h1 class="text-3xl font-bold text-gray-800">Kelola Laporan Pengguna</h1>
         <p class="text-gray-500 mt-2">
             Periksa laporan dari pengguna dan berikan tanggapan.
@@ -33,7 +33,7 @@
             @php
                 $statusClass = [
                     'menunggu' => 'bg-yellow-100 text-yellow-800',
-                    'diproses' => 'bg-blue-100 text-blue-800',
+                    'diproses' => 'bg-emerald-100 text-emerald-800',
                     'selesai' => 'bg-green-100 text-green-800',
                     'ditolak' => 'bg-red-100 text-red-800',
                 ][$report->status] ?? 'bg-gray-100 text-gray-700';
@@ -90,7 +90,7 @@
                             <select
                                 name="status"
                                 required
-                                class="w-full rounded-xl border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                class="w-full rounded-xl border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             >
                                 <option value="menunggu" {{ $report->status == 'menunggu' ? 'selected' : '' }}>
                                     Menunggu
@@ -116,13 +116,13 @@
                                 name="tanggapan"
                                 rows="3"
                                 placeholder="Tuliskan tanggapan untuk pengguna..."
-                                class="w-full rounded-xl border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                class="w-full rounded-xl border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             >{{ $report->tanggapan }}</textarea>
                         </div>
 
                         <button
                             type="submit"
-                            class="rounded-xl bg-blue-800 px-5 py-3 font-semibold text-white hover:bg-blue-900 transition"
+                            class="rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800 transition"
                         >
                             Simpan Perubahan
                         </button>

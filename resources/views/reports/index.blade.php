@@ -4,7 +4,7 @@
 <div class="max-w-4xl mx-auto py-8 px-4">
 
     <div class="mb-8">
-        <span class="text-blue-700 font-semibold text-sm">KOSPOINT</span>
+        <span class="text-emerald-700 font-semibold text-sm">KOSPOINT</span>
         <h2 class="text-3xl font-bold text-gray-800 mt-2">
             Laporan dan Pengaduan
         </h2>
@@ -47,7 +47,7 @@
                     id="judul"
                     value="{{ old('judul') }}"
                     placeholder="Masukkan judul laporan"
-                    class="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    class="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     required
                 >
             </div>
@@ -61,14 +61,14 @@
                     id="isi_laporan"
                     rows="5"
                     placeholder="Ceritakan kendala atau pengaduan kamu..."
-                    class="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    class="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     required
                 >{{ old('isi_laporan') }}</textarea>
             </div>
 
             <button
                 type="submit"
-                class="bg-blue-800 hover:bg-blue-900 text-white font-semibold px-6 py-3 rounded-xl transition"
+                class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-6 py-3 rounded-xl transition"
             >
                 Kirim Laporan
             </button>
@@ -91,7 +91,7 @@
                     @php
                         $statusClass = [
                             'menunggu' => 'bg-yellow-100 text-yellow-800',
-                            'diproses' => 'bg-blue-100 text-blue-800',
+                            'diproses' => 'bg-emerald-100 text-emerald-800',
                             'selesai' => 'bg-green-100 text-green-800',
                             'ditolak' => 'bg-red-100 text-red-800',
                         ][$report->status] ?? 'bg-gray-100 text-gray-700';
@@ -107,8 +107,8 @@
                 </p>
 
                 @if ($report->tanggapan)
-                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-4 mb-4">
-                        <p class="font-bold text-blue-900 mb-1">
+                    <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-4 mb-4">
+                        <p class="font-bold text-emerald-900 mb-1">
                             Tanggapan Admin
                         </p>
                         <p class="text-gray-700">
