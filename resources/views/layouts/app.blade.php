@@ -17,6 +17,8 @@
         @include('partials.footer')
     @endunless
 
-    <script src="{{ asset('js/kospoint.js') }}"></script>
+       <script src="{{ asset('js/kospoint.js') }}"></script>
+
+    @stack('scripts')
 </body>
 </html>

@@ -10,6 +10,7 @@ use App\Http\Controllers\ProfilController;
 use App\Http\Controllers\PenggunaController;
 use App\Http\Controllers\KosController;
 use App\Http\Controllers\KamarController;
+use App\Http\Controllers\FavoriteController;
 
 // BERANDA DAN PENCARIAN
 
@@ -79,6 +80,30 @@ Route::get('/cari-kos', function (Request $request) use ($buatQueryKos) {
     return view('cari-kos', compact('kos'));
 })->name('cari-kos');
 
+// Halaman Peta Kos
+Route::get('/peta-kos', function () {
+    $kos = Kos::query()
+        ->where('status_kos', 'aktif')
+        ->whereNotNull('latitude')
+        ->whereNotNull('longitude')
+        ->select([
+            'id',
+            'nama_kos',
+            'jenis_kos',
+            'alamat',
+            'latitude',
+            'longitude',
+        ])
+        ->withMin('kamar as harga_mulai', 'harga_per_bulan')
+        ->get();
+
+    return view('peta-kos', compact('kos'));
+})->name('peta-kos');
+
+// Detail kos untuk pencari
+Route::get('/detail-kos/{kos}', [KosController::class, 'detail'])
+    ->name('detail-kos');
+
 // Tentang
 Route::get('/tentang', function () {
     return redirect('/#tentang');
@@ -103,6 +128,18 @@ Route::middleware('guest')->group(function () {
 
 // AREA PENGGUNA LOGIN
 Route::middleware('auth')->group(function () {
+    
+    // Fitur Favorit - Pencari
+    Route::middleware('role:pencari')->group(function () {
+        Route::get('/favorit', [FavoriteController::class, 'index'])
+            ->name('favorit.index');
+
+        Route::post('/favorit/{kos}', [FavoriteController::class, 'store'])
+            ->name('favorit.store');
+
+        Route::delete('/favorit/{favorite}', [FavoriteController::class, 'destroy'])
+            ->name('favorit.destroy');
+    });
 
     // Logout
     Route::post('/logout', [AuthController::class, 'logout'])

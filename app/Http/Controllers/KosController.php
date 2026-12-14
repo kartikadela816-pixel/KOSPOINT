@@ -133,4 +133,30 @@ class KosController extends Controller
 
         return User::where('role', 'pemilik')->orderBy('name')->get(['id', 'name']);
     }
+
+    public function detail(string $kos)
+{
+    $dataKos = Kos::query()
+        ->where('status_kos', 'aktif')
+        ->with('pemilik:id,name,nomor_hp')
+        ->with([
+            'fotoKos' => fn ($query) => $query->orderBy('urutan'),
+            'kamar' => fn ($query) => $query->orderBy('nomor_kamar'),
+        ])
+        ->findOrFail($kos);
+
+    $sudahFavorit = false;
+
+    if (auth()->check() && auth()->user()->isPencari()) {
+        $sudahFavorit = auth()->user()
+            ->favorites()
+            ->where('kos_id', $dataKos->id)
+            ->exists();
+    }
+
+    return view('detail-kos', [
+        'kos' => $dataKos,
+        'sudahFavorit' => $sudahFavorit,
+    ]);
+}
 }
