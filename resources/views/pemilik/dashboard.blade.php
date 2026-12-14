@@ -12,15 +12,15 @@
     ];
 @endphp
 
-<section class="kp-kartu flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+<section class="kp-kartu p-5 md:p-6">
     <div>
         <p class="kp-lencana">Portal pemilik</p>
-        <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">Selamat datang, {{ auth()->user()->name }}</h1>
-        <p class="mt-1 text-slate-600">Pantau kos dan ketersediaan kamar Anda.</p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-        <a href="{{ route('pemilik.kos.create') }}" class="kp-tombol">+ Tambah Kos</a>
-        <a href="{{ route('pemilik.kos.index') }}" class="kp-tombol-sekunder">Kelola Kos</a>
+        <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
+            Selamat datang, {{ auth()->user()->name }}
+        </h1>
+        <p class="mt-1 text-slate-600">
+            Pantau kos dan ketersediaan kamar Anda.
+        </p>
     </div>
 </section>
 

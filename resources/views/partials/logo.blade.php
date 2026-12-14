@@ -4,7 +4,9 @@
         <span class="flex items-center gap-1.5">
             <span class="text-base font-extrabold tracking-tight text-brand-900">KOSPOINT</span>
             @if (!empty($lencana))
-                <span class="rounded-full bg-brand-200 px-2 py-0.5 text-[10px] font-bold text-brand-900">{{ $lencana }}</span>
+<span class="shrink-0 rounded-full bg-brand-200 px-2 py-1 text-[11px] font-bold leading-tight text-brand-900">
+    {{ $lencana }}
+</span>
             @endif
         </span>
         @if (!empty($denganSlogan))

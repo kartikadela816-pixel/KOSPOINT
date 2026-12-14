@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -10,8 +10,8 @@ return new class extends Migration
     {
         Schema::table('users', function (Blueprint $table) {
             $table->string('nomor_hp')->nullable()->after('password');
-            $table->enum('role', ['pencari', 'pemilik', 'admin'])->default('pencari')->after('nomor_hp');
-            $table->enum('status_akun', ['aktif', 'nonaktif'])->default('aktif')->after('role');
+            $table->string('role')->default('pencari')->after('nomor_hp');
+            $table->string('status_akun')->default('aktif')->after('role');
         });
     }
 

@@ -1,9 +1,9 @@
 @extends('layouts.dashboard')
 
-@section('title', ($prefix === 'admin' ? 'Kos & Kamar' : 'Kos Saya').' — KOSPOINT')
+@section('title', ($prefix === 'admin' ? 'Manajemen Kos' : 'Kos Saya').' — KOSPOINT')
 
 @section('content')
-<x-halaman-judul :judul="$prefix === 'admin' ? 'Kos & Kamar' : 'Kos Saya'"
+<x-halaman-judul :judul="$prefix === 'admin' ? 'Manajemen Kos' : 'Kos Saya'"
                  :sub="$prefix === 'admin' ? 'Kelola seluruh kos dan kamar yang terdaftar.' : 'Kelola kos dan kamar milik Anda.'">
     <a href="{{ route($prefix.'.kos.create') }}" class="kp-tombol">+ Tambah Kos</a>
 </x-halaman-judul>
