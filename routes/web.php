@@ -219,4 +219,24 @@ Route::middleware('auth')->group(function () {
     Route::get('/sewa/{rental}', [RentalController::class, 'show'])
         ->name('rental.show');
 
+// ===== Perpanjangan Sewa =====
+
+// Pencari mengajukan perpanjangan
+Route::post('/sewa/{rental}/perpanjangan', [
+    RentalController::class,
+    'ajukanPerpanjangan'
+])->name('rental.perpanjangan.ajukan');
+
+// Pemilik menyetujui perpanjangan
+Route::patch('/sewa/{rental}/perpanjangan/terima', [
+    RentalController::class,
+    'terimaPerpanjangan'
+])->name('rental.perpanjangan.terima');
+
+// Pemilik menolak perpanjangan
+Route::patch('/sewa/{rental}/perpanjangan/tolak', [
+    RentalController::class,
+    'tolakPerpanjangan'
+])->name('rental.perpanjangan.tolak');
+
 });

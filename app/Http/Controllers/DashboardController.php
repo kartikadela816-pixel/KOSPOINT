@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Booking;
 use App\Models\KamarKos;
 use App\Models\Kos;
+use App\Models\Rental;
 use App\Models\User;
 
 class DashboardController extends Controller
@@ -22,7 +24,6 @@ class DashboardController extends Controller
         $totalKamar = $perStatus->sum();
         $terisi = (int) ($perStatus['terisi'] ?? 0);
 
-        // Estimasi omzet = total harga kamar terisi; potensi = total harga kamar yang masih tersedia.
         $omzet = (float) $kamarQuery()->where('status_kamar', 'terisi')->sum('harga_per_bulan');
         $potensi = (float) $kamarQuery()->where('status_kamar', 'tersedia')->sum('harga_per_bulan');
 
@@ -41,6 +42,14 @@ class DashboardController extends Controller
 
     public function admin()
     {
+        $bookingPerStatus = Booking::selectRaw('status_booking, count(*) as total')
+            ->groupBy('status_booking')
+            ->pluck('total', 'status_booking');
+
+        $rentalPerStatus = Rental::selectRaw('status_sewa, count(*) as total')
+            ->groupBy('status_sewa')
+            ->pluck('total', 'status_sewa');
+
         return view('admin.dashboard', [
             'penggunaPerRole' => User::selectRaw('role, count(*) as total')->groupBy('role')->pluck('total', 'role'),
             'totalKos' => Kos::count(),
@@ -48,6 +57,21 @@ class DashboardController extends Controller
             'totalKamar' => KamarKos::whereHas('kos')->count(),
             'penggunaTerbaru' => User::latest()->take(5)->get(),
             'kosTerbaru' => Kos::with('pemilik:id,name')->withCount('kamar')->latest()->take(5)->get(),
+
+            // Monitoring Booking dan Sewa
+            'totalBooking' => Booking::count(),
+            'bookingPerStatus' => $bookingPerStatus,
+            'bookingTerbaru' => Booking::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
+                ->latest()
+                ->take(5)
+                ->get(),
+
+            'totalRental' => Rental::count(),
+            'rentalPerStatus' => $rentalPerStatus,
+            'rentalTerbaru' => Rental::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
+                ->latest()
+                ->take(5)
+                ->get(),
         ]);
     }
 }
