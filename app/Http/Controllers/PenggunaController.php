@@ -15,14 +15,6 @@ class PenggunaController extends Controller
 
     private function roleOptions(): array
     {
-        if (auth()->user()->isSuperAdmin()) {
-            return [
-                'admin' => 'Admin',
-                'pemilik' => 'Pemilik Kos',
-                'pencari' => 'Pencari Kos',
-            ];
-        }
-
         return [
             'pemilik' => 'Pemilik Kos',
             'pencari' => 'Pencari Kos',
@@ -34,13 +26,31 @@ class PenggunaController extends Controller
         return array_keys($this->roleOptions());
     }
 
+    private function halamanKelolaAdmin(Request $request): bool
+    {
+        return auth()->user()->isSuperAdmin()
+            && $request->query('role') === 'admin';
+    }
+
+    private function redirectDaftar(bool $kelolaAdmin)
+    {
+        return redirect()->route(
+            'admin.pengguna.index',
+            $kelolaAdmin ? ['role' => 'admin'] : []
+        );
+    }
+
     public function index(Request $request)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
+
+        $roles = $kelolaAdmin
+            ? ['admin']
+            : $this->roleDiizinkan();
+
         $pengguna = User::query()
             ->withCount('kos')
-            ->whereIn('role', auth()->user()->isSuperAdmin()
-                ? ['super_admin', 'admin', 'pemilik', 'pencari']
-                : ['pemilik', 'pencari'])
+            ->whereIn('role', $roles)
             ->when($request->query('q'), function ($query, $kata) {
                 $query->where(function ($w) use ($kata) {
                     $w->where('name', 'like', "%{$kata}%")
@@ -48,9 +58,7 @@ class PenggunaController extends Controller
                 });
             })
             ->when(
-                in_array($request->query('role'), auth()->user()->isSuperAdmin()
-                    ? ['super_admin', 'admin', 'pemilik', 'pencari']
-                    : ['pemilik', 'pencari'], true),
+                in_array($request->query('role'), $roles, true),
                 fn ($query) => $query->where('role', $request->query('role'))
             )
             ->latest()
@@ -59,63 +67,89 @@ class PenggunaController extends Controller
 
         return view('admin.pengguna.index', [
             'pengguna' => $pengguna,
+            'kelolaAdmin' => $kelolaAdmin,
         ]);
     }
 
-    public function create()
+    public function create(Request $request)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
+
         return view('admin.pengguna.create', [
             'pengguna' => new User([
-                'role' => 'pencari',
+                'role' => $kelolaAdmin ? 'admin' : 'pencari',
                 'status_akun' => 'aktif',
             ]),
-            'roleOptions' => $this->roleOptions(),
+            'roleOptions' => $kelolaAdmin
+                ? ['admin' => 'Admin']
+                : $this->roleOptions(),
+            'kelolaAdmin' => $kelolaAdmin,
         ]);
     }
 
     public function store(Request $request)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in($this->roleDiizinkan())],
+            'role' => ['required', Rule::in(
+                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
+            )],
             'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
         ], $this->pesan(), $this->atribut());
 
+        if ($kelolaAdmin) {
+            $data['role'] = 'admin';
+        }
+
         User::create($data);
 
-        return redirect()->route('admin.pengguna.index')
+        return $this->redirectDaftar($kelolaAdmin)
             ->with('sukses', 'Pengguna berhasil ditambahkan.');
     }
 
-    public function edit(string $pengguna)
+    public function edit(Request $request, string $pengguna)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
         $pengguna = User::findOrFail($pengguna);
 
         abort_if($pengguna->role === 'super_admin', 403);
 
         abort_unless(
-            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            in_array(
+                $pengguna->role,
+                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+                true
+            ),
             403
         );
 
         return view('admin.pengguna.edit', [
             'pengguna' => $pengguna,
-            'roleOptions' => $this->roleOptions(),
+            'roleOptions' => $kelolaAdmin
+                ? ['admin' => 'Admin']
+                : $this->roleOptions(),
+            'kelolaAdmin' => $kelolaAdmin,
         ]);
     }
 
     public function update(Request $request, string $pengguna)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
         $pengguna = User::findOrFail($pengguna);
 
-        // Akun Super Admin tidak dikelola melalui CRUD pengguna biasa.
         abort_if($pengguna->role === 'super_admin', 403);
 
         abort_unless(
-            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            in_array(
+                $pengguna->role,
+                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+                true
+            ),
             403
         );
 
@@ -124,17 +158,25 @@ class PenggunaController extends Controller
             'email' => [
                 'required',
                 'email',
-                'max:255',
                 Rule::unique('users', 'email')->ignore($pengguna->id),
             ],
             'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in($this->roleDiizinkan())],
+            'role' => ['required', Rule::in(
+                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
+            )],
             'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'password' => ['nullable', 'string', 'min:6', 'confirmed'],
         ], $this->pesan(), $this->atribut());
 
-        // Pemilik yang masih punya kos tidak boleh diubah ke role lain.
-        if ($pengguna->role === 'pemilik' && $data['role'] !== 'pemilik' && $pengguna->kos()->exists()) {
+        if ($kelolaAdmin) {
+            $data['role'] = 'admin';
+        }
+
+        if (
+            $pengguna->role === 'pemilik'
+            && $data['role'] !== 'pemilik'
+            && $pengguna->kos()->exists()
+        ) {
             return back()->withInput()->withErrors([
                 'role' => 'Pemilik ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu.',
             ]);
@@ -146,19 +188,23 @@ class PenggunaController extends Controller
 
         $pengguna->update($data);
 
-        return redirect()->route('admin.pengguna.index')
+        return $this->redirectDaftar($kelolaAdmin)
             ->with('sukses', 'Data pengguna berhasil diperbarui.');
     }
 
-    public function destroy(string $pengguna)
+    public function destroy(Request $request, string $pengguna)
     {
+        $kelolaAdmin = $this->halamanKelolaAdmin($request);
         $pengguna = User::findOrFail($pengguna);
 
-        // Super Admin tidak boleh dihapus melalui CRUD ini.
         abort_if($pengguna->role === 'super_admin', 403);
 
         abort_unless(
-            in_array($pengguna->role, $this->roleDiizinkan(), true),
+            in_array(
+                $pengguna->role,
+                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+                true
+            ),
             403
         );
 
@@ -173,7 +219,6 @@ class PenggunaController extends Controller
             );
         }
 
-        // Pengguna yang masih memiliki data transaksi tidak bisa dihapus.
         try {
             $pengguna->delete();
         } catch (QueryException) {
@@ -183,7 +228,7 @@ class PenggunaController extends Controller
             );
         }
 
-        return redirect()->route('admin.pengguna.index')
+        return $this->redirectDaftar($kelolaAdmin)
             ->with('sukses', 'Pengguna berhasil dihapus.');
     }
 }

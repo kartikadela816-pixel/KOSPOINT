@@ -4,25 +4,15 @@
 @section('title', 'Dashboard Super Admin — KOSPOINT')
 
 @section('content')
-<section class="kp-kartu flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between md:p-6">
-    <div>
-        <p class="kp-lencana">Panel Super Admin</p>
-        <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
-            Selamat datang, {{ auth()->user()->name }}
-        </h1>
-        <p class="mt-1 text-slate-600">
-            Pantau dan kelola seluruh aktivitas KOSPOINT.
-        </p>
-    </div>
-
-    <div class="flex flex-wrap gap-2">
-        <a href="{{ route('admin.pengguna.index') }}" class="kp-tombol">
-            Kelola Pengguna
-        </a>
-        <a href="{{ route('admin.kos.index') }}" class="kp-tombol-sekunder">
-            Kelola Kos
-        </a>
-    </div>
+{{-- HEADER --}}
+<section class="kp-kartu p-5 md:p-6">
+    <p class="kp-lencana">Panel Super Admin</p>
+    <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
+        Selamat datang, {{ auth()->user()->name }}
+    </h1>
+    <p class="mt-1 text-slate-600">
+        Pantau dan kelola seluruh aktivitas KOSPOINT.
+    </p>
 </section>
 
 <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">

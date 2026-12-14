@@ -5,9 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\KamarKos;
 use App\Models\Kos;
 use App\Models\User;
+use App\Models\Booking;
+use App\Models\Rental;
+use App\Models\Payment;
+use App\Models\Favorite;
+use App\Models\Notification;
 
 class DashboardController extends Controller
 {
+    // DASHBOARD PEMILIK
     public function pemilik()
     {
         $idPemilik = auth()->id();
@@ -54,38 +60,131 @@ class DashboardController extends Controller
         ]);
     }
 
+    // DASHBOARD PENCARI
+    public function pencari()
+    {
+        $idPengguna = auth()->id();
+
+        return view('pencari.dashboard', [
+            'totalFavorit' => Favorite::where('id_user', $idPengguna)->count(),
+
+            'totalBooking' => Booking::where('id_pencari', $idPengguna)->count(),
+
+            'bookingMenunggu' => Booking::where('id_pencari', $idPengguna)
+                ->where('status_booking', 'menunggu')
+                ->count(),
+
+            'totalSewa' => Rental::where('id_penyewa', $idPengguna)->count(),
+
+            'sewaAktif' => Rental::where('id_penyewa', $idPengguna)
+                ->where('status_sewa', 'aktif')
+                ->count(),
+
+            'totalPembayaran' => Payment::whereHas('rental', function ($query) use ($idPengguna) {
+                $query->where('id_penyewa', $idPengguna);
+            })->count(),
+
+            'notifikasiTerbaru' => Notification::where('id_user', $idPengguna)
+                ->latest()
+                ->take(5)
+                ->get(),
+
+            'bookingTerbaru' => Booking::where('id_pencari', $idPengguna)
+                ->with(['kos', 'kamar'])
+                ->latest()
+                ->take(5)
+                ->get(),
+
+            'favoritTerbaru' => Favorite::where('id_user', $idPengguna)
+                ->with('kos')
+                ->latest()
+                ->take(4)
+                ->get(),
+
+            'rekomendasiKos' => Kos::where('status_kos', 'aktif')
+                ->with('pemilik:id,name')
+                ->withCount([
+                    'kamar as kamar_tersedia_count' => fn ($query) =>
+                        $query->where('status_kamar', 'tersedia')
+                ])
+                ->withMin('kamar as harga_mulai', 'harga_per_bulan')
+                ->latest()
+                ->take(4)
+                ->get(),
+        ]);
+    }
+
+    // DASHBOARD ADMIN
     public function admin()
     {
         return view('admin.dashboard', $this->dataDashboard());
     }
 
+    // DASHBOARD SUPER ADMIN
     public function superAdmin()
     {
         return view('super_admin.dashboard', $this->dataDashboard());
     }
 
-    private function dataDashboard(): array
-    {
-        return [
-            'penggunaPerRole' => User::selectRaw('role, count(*) as total')
-                ->groupBy('role')
-                ->pluck('total', 'role'),
+    // DATA DASHBOARD ADMIN DAN SUPER ADMIN
 
-            'totalKos' => Kos::count(),
+// DATA DASHBOARD ADMIN DAN SUPER ADMIN
+private function dataDashboard(): array
+{
+    $penggunaPerRole = User::query()
+        ->selectRaw('role, COUNT(*) as total')
+        ->groupBy('role')
+        ->pluck('total', 'role');
 
-            'kosPerStatus' => Kos::selectRaw(
-                'status_kos, count(*) as total'
-            )->groupBy('status_kos')->pluck('total', 'status_kos'),
+    $kosPerStatus = Kos::query()
+        ->selectRaw('status_kos, COUNT(*) as total')
+        ->groupBy('status_kos')
+        ->pluck('total', 'status_kos');
 
-            'totalKamar' => KamarKos::whereHas('kos')->count(),
+    $kamarPerStatus = KamarKos::query()
+        ->whereHas('kos')
+        ->selectRaw('status_kamar, COUNT(*) as total')
+        ->groupBy('status_kamar')
+        ->pluck('total', 'status_kamar');
 
-            'penggunaTerbaru' => User::latest()->take(5)->get(),
+    return [
+        // Statistik pengguna
+        'penggunaPerRole' => $penggunaPerRole,
+        'totalPengguna' => User::count(),
+        'totalAdmin' => User::where('role', 'admin')->count(),
+        'totalSuperAdmin' => User::where('role', 'super_admin')->count(),
+        'totalPemilik' => User::where('role', 'pemilik')->count(),
+        'totalPencari' => User::where('role', 'pencari')->count(),
 
-            'kosTerbaru' => Kos::with('pemilik:id,name')
-                ->withCount('kamar')
-                ->latest()
-                ->take(5)
-                ->get(),
-        ];
-    }
+        // Status akun
+        'akunAktif' => User::where('status_akun', 'aktif')->count(),
+        'akunNonaktif' => User::where('status_akun', 'nonaktif')->count(),
+
+        // Statistik kos
+        'totalKos' => Kos::count(),
+        'kosPerStatus' => $kosPerStatus,
+
+        // Statistik kamar
+        'totalKamar' => $kamarPerStatus->sum(),
+        'kamarPerStatus' => $kamarPerStatus,
+
+        // Data terbaru
+'penggunaTerbaru' => User::whereIn('role', ['pemilik', 'pencari'])
+    ->latest()
+    ->take(5)
+    ->get(),
+
+        'adminTerbaru' => User::where('role', 'admin')
+            ->latest()
+            ->take(5)
+            ->get(),
+
+        'kosTerbaru' => Kos::with('pemilik:id,name')
+            ->withCount('kamar')
+            ->latest()
+            ->take(5)
+            ->get(),
+    ];
+}
+
 }

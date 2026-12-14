@@ -59,13 +59,14 @@ class AuthController extends Controller
 
         if (Auth::attempt($credentials)) {
             // Akun yang dinonaktifkan admin tidak boleh masuk.
-            if (Auth::user()->status_akun === 'nonaktif') {
-                Auth::logout();
+if (Auth::user()->status_akun === 'nonaktif') {
+    Auth::logout();
 
-                return back()->withErrors([
-                    'email' => 'Akun Anda dinonaktifkan. Hubungi admin.',
-                ])->onlyInput('email');
-            }
+    $request->session()->invalidate();
+    $request->session()->regenerateToken();
+
+    return redirect()->route('akun.nonaktif');
+}
 
             $request->session()->regenerate();
 

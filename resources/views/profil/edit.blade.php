@@ -44,17 +44,95 @@
             <div class="mt-5 flex justify-end"><button class="kp-tombol">Simpan Profil</button></div>
         </form>
 
-        <form action="{{ route('profil.password') }}" method="POST" class="kp-kartu p-5">
-            @csrf
-            @method('PUT')
-            <h2 class="mb-4 font-bold text-slate-900">Ganti password</h2>
-            <div class="grid gap-4 sm:grid-cols-2">
-                <x-field name="current_password" label="Password saat ini" type="password" required bag="password" autocomplete="current-password" class="sm:col-span-2" />
-                <x-field name="password" label="Password baru" type="password" required bag="password" autocomplete="new-password" hint="Minimal 6 karakter." />
-                <x-field name="password_confirmation" label="Konfirmasi password baru" type="password" required bag="password" autocomplete="new-password" />
+
+<form action="{{ route('profil.password') }}" method="POST" class="kp-kartu p-5">
+    @csrf
+    @method('PUT')
+
+    <h2 class="mb-4 font-bold text-slate-900">Ganti password</h2>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+        @foreach ([
+            'current_password' => [
+                'label' => 'Password saat ini',
+                'autocomplete' => 'current-password',
+                'hint' => null,
+            ],
+            'password' => [
+                'label' => 'Password baru',
+                'autocomplete' => 'new-password',
+                'hint' => 'Minimal 6 karakter.',
+            ],
+            'password_confirmation' => [
+                'label' => 'Konfirmasi password baru',
+                'autocomplete' => 'new-password',
+                'hint' => null,
+            ],
+        ] as $field => $config)
+            <div class="{{ $field === 'current_password' ? 'sm:col-span-2' : '' }}">
+                <label for="{{ $field }}" class="kp-label">
+                    {{ $config['label'] }} <span class="text-red-500">*</span>
+                </label>
+
+                <div class="relative">
+                    <input
+                        id="{{ $field }}"
+                        name="{{ $field }}"
+                        type="password"
+                        required
+                        autocomplete="{{ $config['autocomplete'] }}"
+                        class="kp-input pr-12 @error($field, 'password') border-red-400 @enderror"
+                    >
+
+                    <button
+                        type="button"
+                        onclick="togglePassword('{{ $field }}', this)"
+                        class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-brand-700"
+                        aria-label="Tampilkan password"
+                        title="Tampilkan password"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"
+                             viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                    </button>
+                </div>
+
+                @if ($config['hint'])
+                    <p class="mt-1 text-xs text-slate-500">{{ $config['hint'] }}</p>
+                @endif
+
+                @error($field, 'password')
+                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
             </div>
-            <div class="mt-5 flex justify-end"><button class="kp-tombol">Ganti Password</button></div>
-        </form>
+        @endforeach
+    </div>
+
+    <div class="mt-5 flex justify-end">
+        <button type="submit" class="kp-tombol">Ganti Password</button>
+    </div>
+</form>
+
+<script>
+    function togglePassword(id, button) {
+        const input = document.getElementById(id);
+        const tampil = input.type === 'password';
+
+        input.type = tampil ? 'text' : 'password';
+        button.setAttribute(
+            'aria-label',
+            tampil ? 'Sembunyikan password' : 'Tampilkan password'
+        );
+        button.setAttribute(
+            'title',
+            tampil ? 'Sembunyikan password' : 'Tampilkan password'
+        );
+    }
+</script>
+
     </div>
 </div>
 @endsection

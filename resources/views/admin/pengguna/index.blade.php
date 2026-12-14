@@ -1,26 +1,27 @@
 
 @extends('layouts.dashboard')
 
-@section('title', 'Pengguna - KOSPOINT')
+@section('title', $kelolaAdmin ? 'Kelola Admin - KOSPOINT' : 'Semua Pengguna - KOSPOINT')
 
 @section('content')
 @php
-    $filterRole = auth()->user()->isSuperAdmin()
-        ? [
-            'super_admin' => 'Super Admin',
-            'admin' => 'Admin',
-            'pemilik' => 'Pemilik Kos',
-            'pencari' => 'Pencari Kos',
-        ]
+    $filterRole = $kelolaAdmin
+        ? ['admin' => 'Admin']
         : [
             'pemilik' => 'Pemilik Kos',
             'pencari' => 'Pencari Kos',
         ];
 @endphp
 
-<x-halaman-judul judul="Pengguna" sub="Kelola akun admin, pemilik kos, dan pencari kos.">
-    <a href="{{ route('admin.pengguna.create') }}" class="kp-tombol">
-        + Tambah Pengguna
+<x-halaman-judul
+    :judul="$kelolaAdmin ? 'Kelola Admin' : 'Semua Pengguna'"
+    :sub="$kelolaAdmin
+        ? 'Kelola akun administrator yang bertugas mengelola KOSPOINT.'
+        : 'Kelola akun pemilik kos dan pencari kos.'"
+>
+    <a href="{{ route('admin.pengguna.create', $kelolaAdmin ? ['role' => 'admin'] : []) }}"
+       class="kp-tombol">
+        + {{ $kelolaAdmin ? 'Tambah Admin' : 'Tambah Pengguna' }}
     </a>
 </x-halaman-judul>
 
@@ -50,7 +51,8 @@
     <button type="submit" class="kp-tombol">Cari</button>
 
     @if (request()->hasAny(['q', 'role']))
-        <a href="{{ route('admin.pengguna.index') }}" class="kp-tombol-sekunder">
+        <a href="{{ route('admin.pengguna.index', $kelolaAdmin ? ['role' => 'admin'] : []) }}"
+           class="kp-tombol-sekunder">
             Reset
         </a>
     @endif
@@ -62,7 +64,6 @@
         <p class="mt-1 text-sm text-slate-500">Coba gunakan kata kunci atau filter lain.</p>
     </div>
 @else
-
     {{-- Tabel desktop --}}
     <div class="kp-kartu hidden overflow-hidden md:block">
         <table class="w-full text-left text-sm">
@@ -80,12 +81,7 @@
                 @foreach ($pengguna as $u)
                     <tr class="align-middle">
                         <td class="px-4 py-3">
-                            <p class="font-bold text-slate-900">
-                                {{ $u->name }}
-                                @if ($u->id === auth()->id())
-                                    <span class="text-xs font-medium text-slate-500">(Anda)</span>
-                                @endif
-                            </p>
+                            <p class="font-bold text-slate-900">{{ $u->name }}</p>
                             <p class="text-xs text-slate-500">{{ $u->email }}</p>
                         </td>
 
@@ -103,17 +99,11 @@
 
                         <td class="px-4 py-3">
                             <div class="flex justify-end">
-                                @if ($u->role !== 'super_admin')
-                                    @include('partials.aksi-baris', [
-                                        'ubah' => route('admin.pengguna.edit', $u->id),
-                                        'hapus' => route('admin.pengguna.destroy', $u->id),
-                                        'konfirmasi' => 'Hapus pengguna '.$u->name.'?',
-                                    ])
-                                @else
-                                    <span class="text-xs text-slate-400">
-                                        Akun dilindungi
-                                    </span>
-                                @endif
+                                @include('partials.aksi-baris', [
+                                    'ubah' => route('admin.pengguna.edit', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
+                                    'hapus' => route('admin.pengguna.destroy', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
+                                    'konfirmasi' => 'Hapus pengguna '.$u->name.'?',
+                                ])
                             </div>
                         </td>
                     </tr>
@@ -128,16 +118,8 @@
             <article class="kp-kartu p-4">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
-                        <p class="font-bold text-slate-900">
-                            {{ $u->name }}
-                            @if ($u->id === auth()->id())
-                                <span class="text-xs font-medium text-slate-500">(Anda)</span>
-                            @endif
-                        </p>
-
-                        <p class="truncate text-xs text-slate-500">
-                            {{ $u->email }}
-                        </p>
+                        <p class="font-bold text-slate-900">{{ $u->name }}</p>
+                        <p class="truncate text-xs text-slate-500">{{ $u->email }}</p>
                     </div>
 
                     @include('partials.status', ['nilai' => $u->role])
@@ -150,17 +132,11 @@
                 </p>
 
                 <div class="mt-3">
-                    @if ($u->role !== 'super_admin')
-                        @include('partials.aksi-baris', [
-                            'ubah' => route('admin.pengguna.edit', $u->id),
-                            'hapus' => route('admin.pengguna.destroy', $u->id),
-                            'konfirmasi' => 'Hapus pengguna '.$u->name.'?',
-                        ])
-                    @else
-                        <span class="text-xs text-slate-400">
-                            Akun dilindungi
-                        </span>
-                    @endif
+                    @include('partials.aksi-baris', [
+                        'ubah' => route('admin.pengguna.edit', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
+                        'hapus' => route('admin.pengguna.destroy', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
+                        'konfirmasi' => 'Hapus pengguna '.$u->name.'?',
+                    ])
                 </div>
             </article>
         @endforeach

@@ -138,4 +138,67 @@
 
     <script src="{{ asset('js/kospoint.js') }}"></script>
 </body>
+
+{{-- Modal Konfirmasi Hapus KOSPOINT --}}
+<div id="modal-konfirmasi-hapus"
+     class="hidden fixed inset-0 z-[9999] items-center justify-center bg-slate-900/50 p-4">
+
+    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <div class="mb-4 flex items-center gap-3">
+            <div class="flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600">
+                <span class="text-xl">!</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-800">Konfirmasi Hapus</h2>
+        </div>
+
+        <p id="pesan-konfirmasi-hapus" class="mb-6 text-sm text-slate-600">
+            Apakah kamu yakin ingin menghapus data ini?
+        </p>
+
+        <div class="flex justify-end gap-3">
+            <button type="button" onclick="tutupKonfirmasiHapus()"
+                    class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Batal
+            </button>
+
+            <button type="button" onclick="lanjutkanHapus()"
+                    class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">
+                Ya, Hapus
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let formYangAkanDihapus = null;
+
+    function confirmHapusKospoint(event, pesan) {
+        event.preventDefault();
+
+        formYangAkanDihapus = event.currentTarget;
+
+        document.getElementById('pesan-konfirmasi-hapus').textContent =
+            pesan || 'Apakah kamu yakin ingin menghapus data ini?';
+
+        const modal = document.getElementById('modal-konfirmasi-hapus');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        return false;
+    }
+
+    function tutupKonfirmasiHapus() {
+        const modal = document.getElementById('modal-konfirmasi-hapus');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        formYangAkanDihapus = null;
+    }
+
+    function lanjutkanHapus() {
+        if (formYangAkanDihapus) {
+            formYangAkanDihapus.submit();
+        }
+    }
+</script>
+
 </html>

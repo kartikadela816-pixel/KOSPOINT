@@ -18,15 +18,13 @@ class EnsureRole
         $user = $request->user();
 
         // Akun yang dinonaktifkan admin tidak boleh memakai aplikasi.
-        if ($user->status_akun === 'nonaktif') {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+if ($user->status_akun === 'nonaktif') {
+    Auth::logout();
+    $request->session()->invalidate();
+    $request->session()->regenerateToken();
 
-            return redirect()->route('login')->withErrors([
-                'email' => 'Akun Anda dinonaktifkan. Hubungi admin.',
-            ]);
-        }
+    return redirect()->route('akun.nonaktif');
+}
 
         if (! in_array($user->role, $roles, true)) {
             abort(403);
