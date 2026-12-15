@@ -25,74 +25,7 @@ return new class extends Migration
             $table->unique(['id_user', 'id_kos']);
         });
 
-        // 2. BOOKINGS
-        Schema::table('bookings', function (Blueprint $table) {
-            $table->foreignId('id_pencari')
-                ->constrained('users')
-                ->restrictOnDelete()
-                ->cascadeOnUpdate();
-
-            $table->foreignId('id_kamar')
-                ->constrained('kamar_kos')
-                ->restrictOnDelete()
-                ->cascadeOnUpdate();
-
-            $table->date('tanggal_booking');
-            $table->date('tanggal_masuk_rencana');
-            $table->unsignedSmallInteger('lama_sewa_bulan');
-
-            $table->enum('status_booking', [
-                'menunggu',
-                'diterima',
-                'ditolak',
-                'dibatalkan',
-            ])->default('menunggu');
-
-            $table->text('catatan_pencari')->nullable();
-            $table->text('catatan_pemilik')->nullable();
-            $table->dateTime('tanggal_ditanggapi')->nullable();
-        });
-
-        // 3. RENTALS
-        Schema::table('rentals', function (Blueprint $table) {
-            $table->foreignId('id_booking')
-                ->unique()
-                ->constrained('bookings')
-                ->restrictOnDelete()
-                ->cascadeOnUpdate();
-
-            $table->foreignId('id_pencari')
-                ->constrained('users')
-                ->restrictOnDelete()
-                ->cascadeOnUpdate();
-
-            $table->foreignId('id_kamar')
-                ->constrained('kamar_kos')
-                ->restrictOnDelete()
-                ->cascadeOnUpdate();
-
-            $table->date('tanggal_mulai');
-            $table->date('tanggal_selesai');
-            $table->decimal('harga_per_bulan', 12, 2);
-            $table->decimal('uang_jaminan', 12, 2)->default(0);
-
-            $table->enum('status_sewa', [
-                'aktif',
-                'selesai',
-                'dibatalkan',
-            ])->default('aktif');
-
-            $table->enum('status_perpanjangan', [
-                'tidak_ada',
-                'menunggu',
-                'diterima',
-                'ditolak',
-            ])->default('tidak_ada');
-
-            $table->date('tanggal_selesai_diminta')->nullable();
-        });
-
-        // 4. PAYMENTS
+        // 2. PAYMENTS
         Schema::table('payments', function (Blueprint $table) {
             $table->foreignId('id_sewa')
                 ->constrained('rentals')
@@ -132,7 +65,7 @@ return new class extends Migration
             $table->unique(['id_sewa', 'bulan_pembayaran']);
         });
 
-        // 5. REVIEWS
+        // 3. REVIEWS
         Schema::table('reviews', function (Blueprint $table) {
             $table->foreignId('id_sewa')
                 ->unique()
@@ -152,7 +85,7 @@ return new class extends Migration
             $table->text('catatan_admin')->nullable();
         });
 
-        // 6. REPORTS
+        // 4. REPORTS
         Schema::table('reports', function (Blueprint $table) {
             $table->foreignId('id_pelapor')
                 ->constrained('users')
@@ -177,7 +110,7 @@ return new class extends Migration
             $table->text('catatan_admin')->nullable();
         });
 
-        // 7. NOTIFICATIONS
+        // 5. NOTIFICATIONS
         Schema::table('notifications', function (Blueprint $table) {
             $table->foreignId('id_user')
                 ->constrained('users')
@@ -210,7 +143,7 @@ return new class extends Migration
             ");
         }
 
-        // 7. NOTIFICATIONS
+        // 5. NOTIFICATIONS
         Schema::table('notifications', function (Blueprint $table) {
             $table->dropForeign(['id_user']);
             $table->dropColumn([
@@ -222,7 +155,7 @@ return new class extends Migration
             ]);
         });
 
-        // 6. REPORTS
+        // 4. REPORTS
         Schema::table('reports', function (Blueprint $table) {
             $table->dropForeign(['id_pelapor']);
             $table->dropForeign(['id_kos']);
@@ -236,7 +169,7 @@ return new class extends Migration
             ]);
         });
 
-        // 5. REVIEWS
+        // 3. REVIEWS
         Schema::table('reviews', function (Blueprint $table) {
             $table->dropForeign(['id_sewa']);
             $table->dropUnique(['id_sewa']);
@@ -249,7 +182,7 @@ return new class extends Migration
             ]);
         });
 
-        // 4. PAYMENTS
+        // 2. PAYMENTS
         Schema::table('payments', function (Blueprint $table) {
             $table->dropForeign(['id_sewa']);
             $table->dropForeign(['id_pencari']);
@@ -270,43 +203,6 @@ return new class extends Migration
                 'status_pembayaran',
                 'catatan_pemeriksa',
                 'tanggal_diperiksa',
-            ]);
-        });
-
-        // 3. RENTALS
-        Schema::table('rentals', function (Blueprint $table) {
-            $table->dropForeign(['id_booking']);
-            $table->dropForeign(['id_pencari']);
-            $table->dropForeign(['id_kamar']);
-            $table->dropUnique(['id_booking']);
-            $table->dropColumn([
-                'id_booking',
-                'id_pencari',
-                'id_kamar',
-                'tanggal_mulai',
-                'tanggal_selesai',
-                'harga_per_bulan',
-                'uang_jaminan',
-                'status_sewa',
-                'status_perpanjangan',
-                'tanggal_selesai_diminta',
-            ]);
-        });
-
-        // 2. BOOKINGS
-        Schema::table('bookings', function (Blueprint $table) {
-            $table->dropForeign(['id_pencari']);
-            $table->dropForeign(['id_kamar']);
-            $table->dropColumn([
-                'id_pencari',
-                'id_kamar',
-                'tanggal_booking',
-                'tanggal_masuk_rencana',
-                'lama_sewa_bulan',
-                'status_booking',
-                'catatan_pencari',
-                'catatan_pemilik',
-                'tanggal_ditanggapi',
             ]);
         });
 

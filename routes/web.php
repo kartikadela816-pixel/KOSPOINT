@@ -5,7 +5,10 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
 use App\Models\Kos;
+
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BookingController;
+use App\Http\Controllers\RentalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfilController;
 use App\Http\Controllers\PenggunaController;
@@ -47,42 +50,28 @@ $buatQueryKos = function (Request $request) {
         );
 };
 
-
 // BERANDA
 Route::get('/', function (Request $request) use ($buatQueryKos) {
-
-    // Pengguna yang sudah login diarahkan sesuai role.
     if (auth()->check()) {
         return match (auth()->user()->role) {
             'admin' => redirect()->route('admin.dashboard'),
             'pemilik' => redirect()->route('pemilik.dashboard'),
             'super_admin' => redirect()->route('super_admin.dashboard'),
-
-            // Pencari tetap melihat Beranda Pencari.
             'pencari' => view('beranda', [
-                'kos' => $buatQueryKos($request)
-                    ->latest()
-                    ->take(6)
-                    ->get(),
+                'kos' => $buatQueryKos($request)->latest()->take(6)->get(),
                 'halamanCari' => false,
             ]),
-
             default => abort(403),
         };
     }
 
-    // Pengunjung yang belum login melihat Beranda publik.
-    $kos = $buatQueryKos($request)
-        ->latest()
-        ->take(6)
-        ->get();
+    $kos = $buatQueryKos($request)->latest()->take(6)->get();
 
     return view('beranda', [
         'kos' => $kos,
         'halamanCari' => false,
     ]);
 })->name('beranda');
-
 
 // PENCARIAN KOS
 Route::get('/cari-kos', function (Request $request) use ($buatQueryKos) {
@@ -100,10 +89,10 @@ Route::get('/tentang', function () {
 })->name('tentang');
 
 // AUTENTIKASI
-// INFORMASI AKUN NONAKTIF
 Route::get('/akun-nonaktif', function () {
     return view('auth.akun-nonaktif');
 })->name('akun.nonaktif');
+
 Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'showRegister'])
         ->name('register');
@@ -121,7 +110,6 @@ Route::middleware('guest')->group(function () {
 // AREA PENGGUNA LOGIN
 Route::middleware('auth')->group(function () {
 
-    // LOGOUT
     Route::post('/logout', [AuthController::class, 'logout'])
         ->name('logout');
 
@@ -172,8 +160,9 @@ Route::middleware('auth')->group(function () {
         ->prefix('admin')
         ->name('admin.')
         ->group(function () {
-Route::get('kamar', [KamarController::class, 'index'])
-    ->name('kamar.index');
+            Route::get('kamar', [KamarController::class, 'index'])
+                ->name('kamar.index');
+
             Route::resource('kos', KosController::class);
 
             Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
@@ -197,8 +186,9 @@ Route::get('kamar', [KamarController::class, 'index'])
         ->prefix('pemilik')
         ->name('pemilik.')
         ->group(function () {
-Route::get('kamar', [KamarController::class, 'index'])
-    ->name('kamar.index');
+            Route::get('kamar', [KamarController::class, 'index'])
+                ->name('kamar.index');
+
             Route::resource('kos', KosController::class);
 
             Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
@@ -216,4 +206,47 @@ Route::get('kamar', [KamarController::class, 'index'])
             Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
                 ->name('kamar.destroy');
         });
+
+    // BOOKING - PENCARI
+    Route::get('/booking', [BookingController::class, 'index'])
+        ->name('booking.index');
+
+    Route::post('/kamar/{kamar}/booking', [BookingController::class, 'store'])
+        ->name('booking.store');
+
+    Route::patch('/booking/{booking}/batal', [BookingController::class, 'batal'])
+        ->name('booking.batal');
+
+    // BOOKING MASUK - PEMILIK
+    Route::get('/pemilik/booking', [BookingController::class, 'masuk'])
+        ->name('pemilik.booking.index');
+
+    Route::patch('/pemilik/booking/{booking}/terima', [BookingController::class, 'terima'])
+        ->name('pemilik.booking.terima');
+
+    Route::patch('/pemilik/booking/{booking}/tolak', [BookingController::class, 'tolak'])
+        ->name('pemilik.booking.tolak');
+
+    // SEWA
+    Route::get('/sewa', [RentalController::class, 'index'])
+        ->name('rental.index');
+
+    Route::get('/sewa/{rental}', [RentalController::class, 'show'])
+        ->name('rental.show');
+
+    // PERPANJANGAN SEWA
+    Route::post('/sewa/{rental}/perpanjangan', [
+        RentalController::class,
+        'ajukanPerpanjangan',
+    ])->name('rental.perpanjangan.ajukan');
+
+    Route::patch('/sewa/{rental}/perpanjangan/terima', [
+        RentalController::class,
+        'terimaPerpanjangan',
+    ])->name('rental.perpanjangan.terima');
+
+    Route::patch('/sewa/{rental}/perpanjangan/tolak', [
+        RentalController::class,
+        'tolakPerpanjangan',
+    ])->name('rental.perpanjangan.tolak');
 });
