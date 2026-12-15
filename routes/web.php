@@ -14,6 +14,10 @@ use App\Http\Controllers\PenggunaController;
 use App\Http\Controllers\KosController;
 use App\Http\Controllers\KamarController;
 use App\Http\Controllers\FavoriteController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ReviewController;
 
 // QUERY BERANDA DAN PENCARIAN
 $buatQueryKos = function (Request $request) {
@@ -65,10 +69,8 @@ Route::get('/', function (Request $request) use ($buatQueryKos) {
         };
     }
 
-    $kos = $buatQueryKos($request)->latest()->take(6)->get();
-
     return view('beranda', [
-        'kos' => $kos,
+        'kos' => $buatQueryKos($request)->latest()->take(6)->get(),
         'halamanCari' => false,
     ]);
 })->name('beranda');
@@ -83,7 +85,7 @@ Route::get('/cari-kos', function (Request $request) use ($buatQueryKos) {
     return view('cari-kos', compact('kos'));
 })->name('cari-kos');
 
-// Halaman Peta Kos
+// PETA KOS
 Route::get('/peta-kos', function () {
     $kos = Kos::query()
         ->where('status_kos', 'aktif')
@@ -103,11 +105,11 @@ Route::get('/peta-kos', function () {
     return view('peta-kos', compact('kos'));
 })->name('peta-kos');
 
-// Detail kos untuk pencari
+// DETAIL KOS
 Route::get('/detail-kos/{kos}', [KosController::class, 'detail'])
     ->name('detail-kos');
 
-// Tentang
+// TENTANG
 Route::get('/tentang', function () {
     return view('tentang');
 })->name('tentang');
@@ -133,8 +135,22 @@ Route::middleware('guest')->group(function () {
 
 // AREA PENGGUNA LOGIN
 Route::middleware('auth')->group(function () {
-    
-    // Fitur Favorit - Pencari
+
+    // NOTIFIKASI
+    Route::get('/notifikasi', [NotificationController::class, 'index'])
+        ->name('notifications.index');
+
+    Route::patch('/notifikasi/baca-semua', [NotificationController::class, 'markAllAsRead'])
+        ->name('notifications.readAll');
+
+    Route::patch('/notifikasi/{id}/baca', [NotificationController::class, 'markAsRead'])
+        ->name('notifications.read');
+
+    // LOGOUT
+    Route::post('/logout', [AuthController::class, 'logout'])
+        ->name('logout');
+
+    // FAVORIT PENCARI
     Route::middleware('role:pencari')->group(function () {
         Route::get('/favorit', [FavoriteController::class, 'index'])
             ->name('favorit.index');
@@ -145,9 +161,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/favorit/{favorite}', [FavoriteController::class, 'destroy'])
             ->name('favorit.destroy');
     });
-
-    Route::post('/logout', [AuthController::class, 'logout'])
-        ->name('logout');
 
     // PROFIL SEMUA ROLE
     Route::middleware('role:pencari,pemilik,admin,super_admin')->group(function () {
@@ -161,40 +174,31 @@ Route::middleware('auth')->group(function () {
             ->name('profil.password');
     });
 
-    // DASHBOARD PENCARI
+    // DASHBOARD
     Route::get('/pencari/dashboard', function () {
         return redirect()->route('beranda');
-    })->middleware('role:pencari')
-        ->name('pencari.dashboard');
+    })->middleware('role:pencari')->name('pencari.dashboard');
 
-    // DASHBOARD PEMILIK
     Route::get('/pemilik/dashboard', [DashboardController::class, 'pemilik'])
-        ->middleware('role:pemilik')
-        ->name('pemilik.dashboard');
+        ->middleware('role:pemilik')->name('pemilik.dashboard');
 
-    // DASHBOARD ADMIN
     Route::get('/admin/dashboard', [DashboardController::class, 'admin'])
-        ->middleware('role:admin')
-        ->name('admin.dashboard');
+        ->middleware('role:admin')->name('admin.dashboard');
 
-    // DASHBOARD SUPER ADMIN
     Route::get('/super-admin/dashboard', [DashboardController::class, 'superAdmin'])
-        ->middleware('role:super_admin')
-        ->name('super_admin.dashboard');
+        ->middleware('role:super_admin')->name('super_admin.dashboard');
 
-    // KELOLA PENGGUNA: ADMIN DAN SUPER ADMIN
+    // ADMIN: PENGELOLAAN PENGGUNA
     Route::middleware('role:admin,super_admin')
-        ->prefix('admin')
-        ->name('admin.')
+        ->prefix('admin')->name('admin.')
         ->group(function () {
             Route::resource('pengguna', PenggunaController::class)
                 ->except(['show']);
         });
 
-    // KELOLA KOS DAN KAMAR: ADMIN DAN SUPER ADMIN
+    // ADMIN: PENGELOLAAN KOS DAN KAMAR
     Route::middleware('role:admin,super_admin')
-        ->prefix('admin')
-        ->name('admin.')
+        ->prefix('admin')->name('admin.')
         ->group(function () {
             Route::get('kamar', [KamarController::class, 'index'])
                 ->name('kamar.index');
@@ -217,10 +221,9 @@ Route::middleware('auth')->group(function () {
                 ->name('kamar.destroy');
         });
 
-    // KELOLA KOS DAN KAMAR: PEMILIK
+    // PEMILIK: PENGELOLAAN KOS, KAMAR, DAN ULASAN
     Route::middleware('role:pemilik')
-        ->prefix('pemilik')
-        ->name('pemilik.')
+        ->prefix('pemilik')->name('pemilik.')
         ->group(function () {
             Route::get('kamar', [KamarController::class, 'index'])
                 ->name('kamar.index');
@@ -241,9 +244,12 @@ Route::middleware('auth')->group(function () {
 
             Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
                 ->name('kamar.destroy');
+
+            Route::get('ulasan', [ReviewController::class, 'pemilikIndex'])
+                ->name('reviews.index');
         });
 
-    // BOOKING - PENCARI
+    // BOOKING PENCARI
     Route::get('/booking', [BookingController::class, 'index'])
         ->name('booking.index');
 
@@ -253,7 +259,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('/booking/{booking}/batal', [BookingController::class, 'batal'])
         ->name('booking.batal');
 
-    // BOOKING MASUK - PEMILIK
+    // BOOKING MASUK PEMILIK
     Route::get('/pemilik/booking', [BookingController::class, 'masuk'])
         ->name('pemilik.booking.index');
 
@@ -272,17 +278,72 @@ Route::middleware('auth')->group(function () {
 
     // PERPANJANGAN SEWA
     Route::post('/sewa/{rental}/perpanjangan', [
-        RentalController::class,
-        'ajukanPerpanjangan',
+        RentalController::class, 'ajukanPerpanjangan',
     ])->name('rental.perpanjangan.ajukan');
 
     Route::patch('/sewa/{rental}/perpanjangan/terima', [
-        RentalController::class,
-        'terimaPerpanjangan',
+        RentalController::class, 'terimaPerpanjangan',
     ])->name('rental.perpanjangan.terima');
 
     Route::patch('/sewa/{rental}/perpanjangan/tolak', [
-        RentalController::class,
-        'tolakPerpanjangan',
+        RentalController::class, 'tolakPerpanjangan',
     ])->name('rental.perpanjangan.tolak');
+
+    // FITUR PENCARI
+    Route::middleware('role:pencari')->group(function () {
+
+        // LAPORAN
+        Route::get('/laporan', [ReportController::class, 'index'])
+            ->name('reports.index');
+
+        Route::post('/laporan', [ReportController::class, 'store'])
+            ->name('reports.store');
+
+        // ULASAN
+        Route::get('/ulasan', [ReviewController::class, 'index'])
+            ->name('reviews.index');
+
+        Route::post('/ulasan', [ReviewController::class, 'store'])
+            ->name('reviews.store');
+
+        // PEMBAYARAN
+        Route::get('/pembayaran', [PaymentController::class, 'index'])
+            ->name('payments.index');
+
+        Route::get('/pembayaran/tambah', [PaymentController::class, 'create'])
+            ->name('payments.create');
+
+        Route::post('/pembayaran', [PaymentController::class, 'store'])
+            ->name('payments.store');
+    });
+
+    // ADMIN: PEMBAYARAN, LAPORAN, DAN ULASAN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')->name('admin.')
+        ->group(function () {
+
+            // PEMBAYARAN
+            Route::get('/pembayaran', [PaymentController::class, 'adminIndex'])
+                ->name('payments.index');
+
+            Route::patch('/pembayaran/{id}/setujui', [PaymentController::class, 'approve'])
+                ->name('payments.approve');
+
+            Route::patch('/pembayaran/{id}/tolak', [PaymentController::class, 'reject'])
+                ->name('payments.reject');
+
+            // LAPORAN
+            Route::get('/laporan', [ReportController::class, 'adminIndex'])
+                ->name('reports.index');
+
+            Route::patch('/laporan/{report}', [ReportController::class, 'update'])
+                ->name('reports.update');
+
+            // ULASAN
+            Route::get('/ulasan', [ReviewController::class, 'adminIndex'])
+                ->name('reviews.index');
+
+            Route::patch('/ulasan/{review}', [ReviewController::class, 'update'])
+                ->name('reviews.update');
+        });
 });
