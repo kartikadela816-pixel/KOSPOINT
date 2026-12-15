@@ -12,9 +12,7 @@ use App\Http\Controllers\KosController;
 use App\Http\Controllers\KamarController;
 use App\Http\Controllers\FavoriteController;
 
-// BERANDA DAN PENCARIAN
-
-// Query data kos untuk beranda dan pencarian
+// QUERY BERANDA DAN PENCARIAN
 $buatQueryKos = function (Request $request) {
     return Kos::query()
         ->where('status_kos', 'aktif')
@@ -22,7 +20,7 @@ $buatQueryKos = function (Request $request) {
         ->withCount([
             'kamar',
             'kamar as kamar_tersedia_count' => fn ($q) =>
-                $q->where('status_kamar', 'tersedia')
+                $q->where('status_kamar', 'tersedia'),
         ])
         ->withMin('kamar as harga_mulai', 'harga_per_bulan')
         ->when($request->filled('q'), function ($query) use ($request) {
@@ -34,31 +32,46 @@ $buatQueryKos = function (Request $request) {
             });
         })
         ->when(
-            $request->filled('min_price') || $request->filled('max_price'),
-            function ($query) use ($request) {
-                $query->whereHas('kamar', function ($kamar) use ($request) {
-                    if ($request->filled('min_price')) {
-                        $kamar->where(
-                            'harga_per_bulan',
-                            '>=',
-                            (int) $request->min_price
-                        );
-                    }
-
-                    if ($request->filled('max_price')) {
-                        $kamar->where(
-                            'harga_per_bulan',
-                            '<=',
-                            (int) $request->max_price
-                        );
-                    }
-                });
-            }
+            $request->filled('min_price'),
+            fn ($query) => $query->whereHas('kamar', function ($kamar) use ($request) {
+                $kamar->where('status_kamar', 'tersedia')
+                    ->where('harga_per_bulan', '>=', (int) $request->min_price);
+            })
+        )
+        ->when(
+            $request->filled('max_price'),
+            fn ($query) => $query->whereHas('kamar', function ($kamar) use ($request) {
+                $kamar->where('status_kamar', 'tersedia')
+                    ->where('harga_per_bulan', '<=', (int) $request->max_price);
+            })
         );
 };
 
-// Beranda
+
+// BERANDA
 Route::get('/', function (Request $request) use ($buatQueryKos) {
+
+    // Pengguna yang sudah login diarahkan sesuai role.
+    if (auth()->check()) {
+        return match (auth()->user()->role) {
+            'admin' => redirect()->route('admin.dashboard'),
+            'pemilik' => redirect()->route('pemilik.dashboard'),
+            'super_admin' => redirect()->route('super_admin.dashboard'),
+
+            // Pencari tetap melihat Beranda Pencari.
+            'pencari' => view('beranda', [
+                'kos' => $buatQueryKos($request)
+                    ->latest()
+                    ->take(6)
+                    ->get(),
+                'halamanCari' => false,
+            ]),
+
+            default => abort(403),
+        };
+    }
+
+    // Pengunjung yang belum login melihat Beranda publik.
     $kos = $buatQueryKos($request)
         ->latest()
         ->take(6)
@@ -70,12 +83,13 @@ Route::get('/', function (Request $request) use ($buatQueryKos) {
     ]);
 })->name('beranda');
 
-// Halaman pencarian terpisah
+
+// PENCARIAN KOS
 Route::get('/cari-kos', function (Request $request) use ($buatQueryKos) {
     $kos = $buatQueryKos($request)
         ->latest()
-        ->take(30)
-        ->get();
+        ->paginate(12)
+        ->withQueryString();
 
     return view('cari-kos', compact('kos'));
 })->name('cari-kos');
@@ -106,11 +120,14 @@ Route::get('/detail-kos/{kos}', [KosController::class, 'detail'])
 
 // Tentang
 Route::get('/tentang', function () {
-    return redirect('/#tentang');
+    return view('tentang');
 })->name('tentang');
 
-
 // AUTENTIKASI
+// INFORMASI AKUN NONAKTIF
+Route::get('/akun-nonaktif', function () {
+    return view('auth.akun-nonaktif');
+})->name('akun.nonaktif');
 Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'showRegister'])
         ->name('register');
@@ -124,7 +141,6 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])
         ->name('login.store');
 });
-
 
 // AREA PENGGUNA LOGIN
 Route::middleware('auth')->group(function () {
@@ -141,51 +157,99 @@ Route::middleware('auth')->group(function () {
             ->name('favorit.destroy');
     });
 
-    // Logout
+    // LOGOUT
     Route::post('/logout', [AuthController::class, 'logout'])
         ->name('logout');
 
-    // Profil
-    Route::get('/profil', [ProfilController::class, 'edit'])->name('profil.edit');
-    Route::put('/profil', [ProfilController::class, 'update'])->name('profil.update');
-    Route::put('/profil/password', [ProfilController::class, 'password'])->name('profil.password');
+    // PROFIL SEMUA ROLE
+    Route::middleware('role:pencari,pemilik,admin,super_admin')->group(function () {
+        Route::get('/profil', [ProfilController::class, 'edit'])
+            ->name('profil.edit');
 
-    // Dashboard Pemilik
-    Route::get('/pemilik/dashboard', function () {
-        abort_unless(auth()->user()->isPemilik(), 403);
-        return app(DashboardController::class)->pemilik();
-    })->name('pemilik.dashboard');
+        Route::put('/profil', [ProfilController::class, 'update'])
+            ->name('profil.update');
 
-    // Dashboard Admin
-    Route::get('/admin/dashboard', function () {
-        abort_unless(auth()->user()->isAdmin(), 403);
-        return app(DashboardController::class)->admin();
-    })->name('admin.dashboard');
-
-    // 1. Kelola Pengguna - Admin
-    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::resource('pengguna', PenggunaController::class)->except(['show']);
+        Route::put('/profil/password', [ProfilController::class, 'password'])
+            ->name('profil.password');
     });
 
-    // 2. Kelola Kos dan Kamar - Admin
-    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::resource('kos', KosController::class);
+    // DASHBOARD PENCARI
+    Route::get('/pencari/dashboard', function () {
+        return redirect()->route('beranda');
+    })->middleware('role:pencari')
+        ->name('pencari.dashboard');
 
-        Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])->name('kos.kamar.create');
-        Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])->name('kos.kamar.store');
-        Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])->name('kamar.edit');
-        Route::put('kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
-        Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
-    });
+    // DASHBOARD PEMILIK
+    Route::get('/pemilik/dashboard', [DashboardController::class, 'pemilik'])
+        ->middleware('role:pemilik')
+        ->name('pemilik.dashboard');
 
-    // 3. Kelola Kos dan Kamar - Pemilik
-    Route::middleware('role:pemilik')->prefix('pemilik')->name('pemilik.')->group(function () {
-        Route::resource('kos', KosController::class);
+    // DASHBOARD ADMIN
+    Route::get('/admin/dashboard', [DashboardController::class, 'admin'])
+        ->middleware('role:admin')
+        ->name('admin.dashboard');
 
-        Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])->name('kos.kamar.create');
-        Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])->name('kos.kamar.store');
-        Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])->name('kamar.edit');
-        Route::put('kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
-        Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
-    });
+    // DASHBOARD SUPER ADMIN
+    Route::get('/super-admin/dashboard', [DashboardController::class, 'superAdmin'])
+        ->middleware('role:super_admin')
+        ->name('super_admin.dashboard');
+
+    // KELOLA PENGGUNA: ADMIN DAN SUPER ADMIN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+            Route::resource('pengguna', PenggunaController::class)
+                ->except(['show']);
+        });
+
+    // KELOLA KOS DAN KAMAR: ADMIN DAN SUPER ADMIN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+Route::get('kamar', [KamarController::class, 'index'])
+    ->name('kamar.index');
+            Route::resource('kos', KosController::class);
+
+            Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
+                ->name('kos.kamar.create');
+
+            Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])
+                ->name('kos.kamar.store');
+
+            Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])
+                ->name('kamar.edit');
+
+            Route::put('kamar/{kamar}', [KamarController::class, 'update'])
+                ->name('kamar.update');
+
+            Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
+                ->name('kamar.destroy');
+        });
+
+    // KELOLA KOS DAN KAMAR: PEMILIK
+    Route::middleware('role:pemilik')
+        ->prefix('pemilik')
+        ->name('pemilik.')
+        ->group(function () {
+Route::get('kamar', [KamarController::class, 'index'])
+    ->name('kamar.index');
+            Route::resource('kos', KosController::class);
+
+            Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
+                ->name('kos.kamar.create');
+
+            Route::post('kos/{kos}/kamar', [KamarController::class, 'store'])
+                ->name('kos.kamar.store');
+
+            Route::get('kamar/{kamar}/edit', [KamarController::class, 'edit'])
+                ->name('kamar.edit');
+
+            Route::put('kamar/{kamar}', [KamarController::class, 'update'])
+                ->name('kamar.update');
+
+            Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
+                ->name('kamar.destroy');
+        });
 });

@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * CRUD kos. Dipakai pemilik (hanya kos miliknya) dan admin (semua kos).
+ * CRUD kos. Dipakai pemilik (hanya kos miliknya) serta admin dan super admin (semua kos).
  */
 class KosController extends Controller
 {
@@ -48,7 +48,7 @@ class KosController extends Controller
         $data = $request->validate($this->aturan(), $this->pesan(), $this->atribut());
 
         // Pemilik selalu menjadi pemilik kos yang ia buat sendiri.
-        if (! auth()->user()->isAdmin()) {
+        if (! auth()->user()->isAdminOrSuperAdmin()) {
             $data['id_pemilik'] = auth()->id();
         }
 
@@ -117,8 +117,8 @@ class KosController extends Controller
             'status_kos' => ['required', Rule::in(['draft', 'aktif', 'nonaktif'])],
         ];
 
-        // Hanya admin yang boleh menentukan pemilik kos.
-        if (auth()->user()->isAdmin()) {
+        // Hanya admin dan super admin yang boleh menentukan pemilik kos.
+        if (auth()->user()->isAdminOrSuperAdmin()) {
             $aturan['id_pemilik'] = ['required', Rule::exists('users', 'id')->where('role', 'pemilik')];
         }
 
@@ -127,7 +127,7 @@ class KosController extends Controller
 
     private function daftarPemilik()
     {
-        if (! auth()->user()->isAdmin()) {
+        if (! auth()->user()->isAdminOrSuperAdmin()) {
             return collect();
         }
 

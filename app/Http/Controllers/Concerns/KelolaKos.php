@@ -13,7 +13,7 @@ trait KelolaKos
     /** Awalan nama route: "admin" atau "pemilik". */
     protected function prefix(): string
     {
-        return auth()->user()->isAdmin() ? 'admin' : 'pemilik';
+        return auth()->user()->isAdminOrSuperAdmin() ? 'admin' : 'pemilik';
     }
 
     /** Query kos yang boleh diakses pengguna yang sedang login. */
@@ -21,7 +21,7 @@ trait KelolaKos
     {
         $query = Kos::query();
 
-        if (! auth()->user()->isAdmin()) {
+        if (! auth()->user()->isAdminOrSuperAdmin()) {
             $query->where('id_pemilik', auth()->id());
         }
 
