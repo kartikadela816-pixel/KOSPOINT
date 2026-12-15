@@ -8,28 +8,72 @@ use Illuminate\Database\Seeder;
 class UserSeeder extends Seeder
 {
     /**
-     * Akun contoh untuk ketiga role. Password semua akun: "password".
+     * Akun demo KOSPOINT.
+     * Password seluruh akun baru: password
+     *
+     * firstOrCreate digunakan agar data akun yang sudah ada
+     * tidak ditimpa saat seeder dijalankan kembali.
      */
     public function run(): void
     {
         $akun = [
-            ['Admin KosPoint', 'admin@kospoint.test', '081200000001', 'admin', 'aktif'],
-            ['Pemilik Kos', 'pemilik@kospoint.test', '081200000002', 'pemilik', 'aktif'],
-            ['Budi Hendra', 'pemilik2@kospoint.test', '081200000003', 'pemilik', 'aktif'],
-            ['Pencari Kos', 'pencari@kospoint.test', '081200000004', 'pencari', 'aktif'],
-            ['Nadia Safira', 'pencari2@kospoint.test', '081200000005', 'pencari', 'aktif'],
-            ['Akun Nonaktif', 'nonaktif@kospoint.test', '081200000006', 'pencari', 'nonaktif'],
+            [
+                'name' => 'Super Admin KOSPOINT',
+                'email' => 'superadmin@kospoint.test',
+                'nomor_hp' => '080000000001',
+                'role' => 'super_admin',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Admin KOSPOINT',
+                'email' => 'admin@kospoint.test',
+                'nomor_hp' => '080000000002',
+                'role' => 'admin',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Pemilik Kos',
+                'email' => 'pemilik@kospoint.test',
+                'nomor_hp' => '080000000003',
+                'role' => 'pemilik',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Budi Hendra',
+                'email' => 'pemilik2@kospoint.test',
+                'nomor_hp' => '080000000004',
+                'role' => 'pemilik',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Pencari Kos',
+                'email' => 'pencari@kospoint.test',
+                'nomor_hp' => '080000000005',
+                'role' => 'pencari',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Nadia Safira',
+                'email' => 'pencari2@kospoint.test',
+                'nomor_hp' => '080000000006',
+                'role' => 'pencari',
+                'status_akun' => 'aktif',
+            ],
+            [
+                'name' => 'Akun Demo Nonaktif',
+                'email' => 'nonaktif@kospoint.test',
+                'nomor_hp' => '080000000007',
+                'role' => 'pencari',
+                'status_akun' => 'nonaktif',
+            ],
         ];
 
-        foreach ($akun as [$nama, $email, $hp, $role, $status]) {
-            User::updateOrCreate(
-                ['email' => $email],
+        foreach ($akun as $data) {
+            User::firstOrCreate(
+                ['email' => $data['email']],
                 [
-                    'name' => $nama,
-                    'password' => 'password', // di-hash otomatis oleh cast pada model User
-                    'nomor_hp' => $hp,
-                    'role' => $role,
-                    'status_akun' => $status,
+                    ...$data,
+                    'password' => 'password',
                 ]
             );
         }
