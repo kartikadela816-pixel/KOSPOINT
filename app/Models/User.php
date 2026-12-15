@@ -59,6 +59,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Daftar kos favorit milik pencari.
+     */
+    public function favorites()
+    {
+        return $this->hasMany(Favorite::class, 'user_id');
+    }
+
+    /**
      * Fungsi Bantu untuk Mengecek Peran (Role) User
      */
     public function isAdmin(): bool

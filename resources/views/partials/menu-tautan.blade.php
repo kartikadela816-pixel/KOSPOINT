@@ -24,7 +24,19 @@
     Tentang
 </a>
 
+<a href="{{ route('peta-kos') }}" class="{{ $kelasTautan }} {{ request()->routeIs('peta-kos') ? 'text-brand-700' : '' }}">
+    Peta Kos
+</a>
+
+<a href="{{ route('beranda') }}#tentang" class="{{ $kelasTautan }}">Tentang</a>
 @auth
+    @if (auth()->user()->isPencari())
+        <a href="{{ route('favorit.index') }}"
+           class="{{ $kelasTautan }} {{ request()->routeIs('favorit.*') ? 'text-brand-700' : '' }}">
+            ♥ Favorit Saya
+        </a>
+    @endif
+
     @if (auth()->user()->isPemilik())
         <a href="{{ route('pemilik.dashboard') }}" class="{{ $kelasTautan }}">
             Dashboard

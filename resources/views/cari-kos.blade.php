@@ -126,18 +126,26 @@
                                 </p>
                             </div>
 
-                            <div class="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
-                                <span class="text-xs text-slate-500">
+                            <div class="mt-auto border-t border-slate-100 pt-4">
+                                <p class="mb-4 text-xs text-slate-500">
                                     {{ $item->kamar_tersedia_count }} kamar tersedia
-                                </span>
+                                </p>
 
-                                @if ($item->nomor_whatsapp)
-                                    <a href="https://wa.me/{{ preg_replace('/^0/', '62', preg_replace('/\D/', '', $item->nomor_whatsapp)) }}"
-                                       target="_blank" rel="noopener"
-                                       class="text-sm font-bold text-green-700 hover:text-green-800">
-                                        Hubungi Pemilik →
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <a href="{{ route('detail-kos', $item->id) }}"
+                                       class="kp-tombol rounded-xl px-4 py-2 text-sm">
+                                        Lihat Detail
                                     </a>
-                                @endif
+
+                                    @if ($item->nomor_whatsapp)
+                                        <a href="https://wa.me/{{ preg_replace('/^0/', '62', preg_replace('/\D/', '', $item->nomor_whatsapp)) }}"
+                                           target="_blank"
+                                           rel="noopener"
+                                           class="text-sm font-bold text-green-700 hover:text-green-800">
+                                            Hubungi Pemilik →
+                                        </a>
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     </article>

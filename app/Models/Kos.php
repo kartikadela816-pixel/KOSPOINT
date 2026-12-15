@@ -39,4 +39,9 @@ class Kos extends Model
     {
         return $this->hasMany(FotoKos::class, 'id_kos');
     }
+
+    public function favorites()
+    {
+    return $this->hasMany(Favorite::class, 'kos_id');
+    }
 }

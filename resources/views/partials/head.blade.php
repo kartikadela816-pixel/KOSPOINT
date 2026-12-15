@@ -61,3 +61,4 @@
         }
     }
 </style>
+@stack('styles')
