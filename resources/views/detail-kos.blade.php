@@ -1,4 +1,5 @@
- @extends('layouts.app')
+
+@extends('layouts.app')
 
 @section('title', 'Detail Kos - KOSPOINT')
 
@@ -13,6 +14,7 @@
 
         <div class="mt-6 rounded-2xl bg-white p-6 shadow-sm">
 
+            {{-- INFORMASI UTAMA KOS --}}
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <span class="kp-lencana capitalize">
@@ -41,6 +43,7 @@
                 </div>
             </div>
 
+            {{-- FOTO KOS --}}
             <div class="mt-8">
                 <h2 class="text-xl font-bold text-slate-900">
                     Foto Kos
@@ -62,6 +65,7 @@
                     </div>
                 @endif
             </div>
+
             {{-- LOKASI KOS --}}
             <div class="mt-8">
                 <h2 class="text-xl font-bold text-slate-900">
@@ -90,24 +94,29 @@
                 @endif
             </div>
 
+            {{-- DESKRIPSI KOS --}}
             <div class="mt-8">
                 <h2 class="text-xl font-bold text-slate-900">
                     Deskripsi Kos
                 </h2>
+
                 <p class="mt-3 whitespace-pre-line leading-7 text-slate-600">
                     {{ $kos->deskripsi ?: 'Belum ada deskripsi kos.' }}
                 </p>
             </div>
 
+            {{-- ATURAN KOS --}}
             <div class="mt-8">
                 <h2 class="text-xl font-bold text-slate-900">
                     Aturan Kos
                 </h2>
+
                 <p class="mt-3 whitespace-pre-line leading-7 text-slate-600">
                     {{ $kos->aturan_kos ?: 'Belum ada aturan kos.' }}
                 </p>
             </div>
 
+            {{-- DAFTAR KAMAR DAN BOOKING --}}
             <div class="mt-8">
                 <h2 class="text-xl font-bold text-slate-900">
                     Daftar Kamar
@@ -127,6 +136,7 @@
                                     <th class="p-3">Harga/Bulan</th>
                                     <th class="p-3">Kamar Mandi</th>
                                     <th class="p-3">Status</th>
+                                    <th class="p-3">Booking</th>
                                 </tr>
                             </thead>
 
@@ -136,19 +146,132 @@
                                         <td class="p-3">
                                             {{ $kamar->nomor_kamar }}
                                         </td>
+
                                         <td class="p-3">
                                             {{ $kamar->nama_kamar ?: '-' }}
                                         </td>
+
                                         <td class="p-3 font-semibold">
                                             Rp {{ number_format($kamar->harga_per_bulan, 0, ',', '.') }}
                                         </td>
+
                                         <td class="p-3 capitalize">
                                             {{ $kamar->jenis_kamar_mandi }}
                                         </td>
+
                                         <td class="p-3 capitalize">
                                             {{ $kamar->status_kamar }}
                                         </td>
+
+                                        {{-- TOMBOL BOOKING --}}
+                                        <td class="p-3">
+                                            @if ($kamar->status_kamar === 'tersedia')
+                                                @auth
+                                                    @if (auth()->user()->isPencari())
+                                                        <button
+                                                            type="button"
+                                                            onclick="document.getElementById('form-booking-{{ $kamar->id }}').classList.toggle('hidden')"
+                                                            class="whitespace-nowrap rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
+                                                            Booking Sekarang
+                                                        </button>
+                                                    @else
+                                                        <span class="text-sm text-slate-400">
+                                                            Khusus pencari
+                                                        </span>
+                                                    @endif
+                                                @else
+                                                    <a href="{{ route('login') }}"
+                                                       class="whitespace-nowrap rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
+                                                        Login untuk Booking
+                                                    </a>
+                                                @endauth
+                                            @else
+                                                <span class="text-sm font-semibold text-slate-400">
+                                                    Tidak tersedia
+                                                </span>
+                                            @endif
+                                        </td>
                                     </tr>
+
+                                    {{-- FORM BOOKING SETIAP KAMAR --}}
+                                    @if (
+                                        $kamar->status_kamar === 'tersedia'
+                                        && auth()->check()
+                                        && auth()->user()->isPencari()
+                                    )
+                                        <tr id="form-booking-{{ $kamar->id }}"
+                                            class="hidden bg-green-50">
+                                            <td colspan="6" class="p-4">
+
+                                                <div class="mb-4">
+                                                    <h3 class="font-bold text-green-800">
+                                                        Form Booking Kamar {{ $kamar->nomor_kamar }}
+                                                    </h3>
+
+                                                    <p class="mt-1 text-sm text-slate-600">
+                                                        Lengkapi data berikut untuk mengajukan booking.
+                                                    </p>
+                                                </div>
+
+                                                <form action="{{ route('booking.store', $kamar->id) }}"
+                                                      method="POST"
+                                                      class="grid gap-4 sm:grid-cols-3">
+                                                    @csrf
+
+                                                    <div>
+                                                        <label class="mb-1 block text-sm font-semibold text-slate-700">
+                                                            Tanggal Masuk
+                                                        </label>
+
+                                                        <input
+                                                            type="date"
+                                                            name="tanggal_masuk_rencana"
+                                                            min="{{ date('Y-m-d') }}"
+                                                            value="{{ old('tanggal_masuk_rencana') }}"
+                                                            required
+                                                            class="w-full rounded-lg border border-slate-300 p-2">
+                                                    </div>
+
+                                                    <div>
+                                                        <label class="mb-1 block text-sm font-semibold text-slate-700">
+                                                            Lama Sewa (Bulan)
+                                                        </label>
+
+                                                        <input
+                                                            type="number"
+                                                            name="lama_sewa_bulan"
+                                                            min="1"
+                                                            max="36"
+                                                            value="{{ old('lama_sewa_bulan', 1) }}"
+                                                            required
+                                                            class="w-full rounded-lg border border-slate-300 p-2">
+                                                    </div>
+
+                                                    <div>
+                                                        <label class="mb-1 block text-sm font-semibold text-slate-700">
+                                                            Catatan (Opsional)
+                                                        </label>
+
+                                                        <input
+                                                            type="text"
+                                                            name="catatan_pencari"
+                                                            maxlength="1000"
+                                                            value="{{ old('catatan_pencari') }}"
+                                                            placeholder="Tulis catatan..."
+                                                            class="w-full rounded-lg border border-slate-300 p-2">
+                                                    </div>
+
+                                                    <div class="sm:col-span-3">
+                                                        <button
+                                                            type="submit"
+                                                            class="rounded-lg bg-green-700 px-6 py-3 font-semibold text-white hover:bg-green-800">
+                                                            Kirim Pengajuan Booking
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    @endif
                                 @endforeach
                             </tbody>
                         </table>
@@ -156,6 +279,7 @@
                 @endif
             </div>
 
+            {{-- INFORMASI PEMILIK --}}
             <div class="mt-8 border-t pt-6">
                 <h2 class="text-xl font-bold text-slate-900">
                     Informasi Pemilik
@@ -165,56 +289,59 @@
                     {{ $kos->pemilik?->name ?? 'Pemilik kos' }}
                 </p>
 
-                                    @auth
-                        @if (auth()->user()->isPencari())
-                            @if ($sudahFavorit)
-                                @php
-                                    $favoriteId = auth()->user()
-                                        ->favorites()
-                                        ->where('kos_id', $kos->id)
-                                        ->value('id');
-                                @endphp
+                {{-- FITUR FAVORIT --}}
+                @auth
+                    @if (auth()->user()->isPencari())
+                        @if ($sudahFavorit)
+                            @php
+                                $favoriteId = auth()->user()
+                                    ->favorites()
+                                    ->where('kos_id', $kos->id)
+                                    ->value('id');
+                            @endphp
 
-                                <form action="{{ route('favorit.destroy', $favoriteId) }}"
-                                      method="POST"
-                                      class="mt-4">
-                                    @csrf
-                                    @method('DELETE')
+                            <form action="{{ route('favorit.destroy', $favoriteId) }}"
+                                  method="POST"
+                                  class="mt-4">
+                                @csrf
+                                @method('DELETE')
 
-                                    <button type="submit"
-                                            class="rounded-xl bg-red-50 px-5 py-3 font-semibold text-red-700 hover:bg-red-100">
-                                        ♥ Hapus dari Favorit
-                                    </button>
-                                </form>
-                            @else
-                                <form action="{{ route('favorit.store', $kos->id) }}"
-                                      method="POST"
-                                      class="mt-4">
-                                    @csrf
-
-                                    <button type="submit"
-                                            class="rounded-xl bg-green-50 px-5 py-3 font-semibold text-green-700 hover:bg-green-100">
-                                        ♡ Simpan ke Favorit
-                                    </button>
-                                </form>
-                            @endif
+                                <button type="submit"
+                                        class="rounded-xl bg-red-50 px-5 py-3 font-semibold text-red-700 hover:bg-red-100">
+                                    ♥ Hapus dari Favorit
+                                </button>
+                            </form>
                         @else
-                            <p class="mt-4 text-sm text-slate-500">
-                                Fitur favorit hanya tersedia untuk pencari kos.
-                            </p>
+                            <form action="{{ route('favorit.store', $kos->id) }}"
+                                  method="POST"
+                                  class="mt-4">
+                                @csrf
+
+                                <button type="submit"
+                                        class="rounded-xl bg-green-50 px-5 py-3 font-semibold text-green-700 hover:bg-green-100">
+                                    ♡ Simpan ke Favorit
+                                </button>
+                            </form>
                         @endif
                     @else
-                        <a href="{{ route('login') }}"
-                           class="mt-4 inline-block rounded-xl bg-green-50 px-5 py-3 font-semibold text-green-700 hover:bg-green-100">
-                            Login untuk Simpan Favorit
-                        </a>
-                    @endauth
+                        <p class="mt-4 text-sm text-slate-500">
+                            Fitur favorit hanya tersedia untuk pencari kos.
+                        </p>
+                    @endif
+                @else
+                    <a href="{{ route('cari-kos') }}"
+                    class="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-50 px-5 py-3 font-semibold text-green-700 hover:bg-green-100">
+                        <span>&larr;</span>
+                        Cari Kos Lain
+                    </a>
+                @endauth
 
+                {{-- WHATSAPP PEMILIK --}}
                 @if ($kos->nomor_whatsapp)
                     <a
                         href="https://wa.me/{{ preg_replace('/^0/', '62', preg_replace('/\D/', '', $kos->nomor_whatsapp)) }}"
                         target="_blank"
-                        rel="noopener"
+                        rel="noopener noreferrer"
                         class="kp-tombol mt-4 inline-block px-6 py-3"
                     >
                         Hubungi Pemilik melalui WhatsApp
@@ -225,11 +352,15 @@
         </div>
     </div>
 </section>
+@endsection
+
+{{-- STYLE PETA --}}
 @push('styles')
     <link rel="stylesheet"
           href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 @endpush
 
+{{-- SCRIPT PETA --}}
 @push('scripts')
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
@@ -256,4 +387,3 @@
         </script>
     @endif
 @endpush
-@endsection
