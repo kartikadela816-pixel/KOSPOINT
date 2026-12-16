@@ -10,13 +10,11 @@
         $pengguna = auth()->user();
         $adalahAdmin = $pengguna->isAdminOrSuperAdmin();
 
-       $routeDashboard = match ($pengguna->role) {
-        'super_admin' => 'super_admin.dashboard',
-        'admin' => 'admin.dashboard',
-        'pemilik' => 'pemilik.dashboard',
-        'pencari' => 'pencari.dashboard',
-        default => 'beranda',
-    };
+        $routeDashboard = match ($pengguna->role) {
+            'super_admin' => 'super_admin.dashboard',
+            'admin' => 'admin.dashboard',
+            default => 'pemilik.dashboard',
+        };
     @endphp
 
     <div class="min-h-screen lg:flex">
@@ -48,64 +46,32 @@
                     Ringkasan
                 </a>
 
-        @if ($pengguna->role === 'pencari')
-            <a href="{{ route('cari-kos') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Cari Kos
-            </a>
+                @if ($adalahAdmin)
+                    <a href="{{ route('admin.pengguna.index') }}"
+                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+                        Pengguna
+                    </a>
 
-            <a href="{{ route('favorit.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Favorit
-            </a>
-
-            <a href="{{ route('booking.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Booking
-            </a>
-
-            <a href="{{ route('rental.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Aktivitas
-            </a>
-
-            <a href="{{ route('notifications.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Notifikasi
-            </a>
-        @elseif ($adalahAdmin)
-            <a href="{{ route('admin.pengguna.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Pengguna
-            </a>
-
-            <a href="{{ route('admin.kos.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Kos & Kamar
-            </a>
-        @else
-            <a href="{{ route('pemilik.kos.index') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Kos Saya
-            </a>
-        @endif
+                    <a href="{{ route('admin.kos.index') }}"
+                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+                        Kos & Kamar
+                    </a>
+                @else
+                    <a href="{{ route('pemilik.kos.index') }}"
+                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+                        Kos Saya
+                    </a>
+                @endif
 
                 <a href="{{ route('profil.edit') }}"
                    class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
                     Profil
                 </a>
 
-          @if (auth()->user()->role === 'pencari')
-    <a href="{{ route('pencari.dashboard') }}"
-       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-        Dashboard
-            </a>
-        @else
-            <a href="{{ route('beranda') }}"
-            class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                Beranda
-            </a>
-        @endif
+                <a href="{{ route('beranda') }}"
+                   class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+                    Beranda
+                </a>
 
                 <form action="{{ route('logout') }}" method="POST"
                       class="shrink-0" data-konfirmasi-logout>

@@ -1,4 +1,4 @@
-@extends(auth()->user()->isPencari() ? 'layouts.dashboard' : 'booking.layout')
+@extends('layouts.dashboard')
 @section('title', 'Sewa')
 
 @section('content')

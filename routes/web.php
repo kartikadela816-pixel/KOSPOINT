@@ -157,12 +157,6 @@ Route::middleware('auth')->group(function () {
 
         Route::delete('/favorit/{favorite}', [FavoriteController::class, 'destroy'])
             ->name('favorit.destroy');
-
-        Route::post('/profil/nonaktifkan-akun', [ProfilController::class, 'nonaktifkanAkun'])
-            ->name('profil.nonaktifkan-akun');
-
-        Route::get('/ulasan-laporan', [ReportController::class, 'pencariIndex'])
-            ->name('pencari.ulasan-laporan');
     });
 
     // PROFIL SEMUA ROLE
@@ -175,6 +169,9 @@ Route::middleware('auth')->group(function () {
 
         Route::put('/profil/password', [ProfilController::class, 'password'])
             ->name('profil.password');
+
+        Route::post('/profil/nonaktifkan-akun', [ProfilController::class, 'nonaktifkanAkun'])
+            ->name('profil.nonaktifkan-akun');
     });
 
     // DASHBOARD
@@ -294,6 +291,10 @@ Route::middleware('auth')->group(function () {
 
     // FITUR PENCARI
     Route::middleware('role:pencari')->group(function () {
+
+         // HALAMAN GABUNGAN ULASAN DAN PENGADUAN
+        Route::get('/pencari/ulasan-laporan', [ReviewController::class, 'pencariGabungan'])
+            ->name('pencari.ulasan-laporan');
 
         // LAPORAN
         Route::get('/laporan', [ReportController::class, 'index'])

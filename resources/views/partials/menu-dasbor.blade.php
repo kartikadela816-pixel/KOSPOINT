@@ -112,7 +112,6 @@
             ],
         ];
 
-    
     // MENU PENCARI KOS
     } elseif ($adalahPencari) {
         $menu = [
@@ -128,7 +127,7 @@
                 'patterns' => ['booking.*'],
                 'icon' => $ikonBooking,
             ],
-            [
+             [
                 'label' => 'Aktivitas Sewa',
                 'route' => 'rental.index',
                 'patterns' => ['rental.*'],
@@ -140,17 +139,17 @@
                 'patterns' => ['payments.*'],
                 'icon' => $ikonKos,
             ],
-            [
+              [
+                'label' => 'Ulasan & Pengaduan',
+                'route' => 'pencari.ulasan-laporan',
+                'patterns' => ['pencari.ulasan-laporan'],
+                'icon' => $ikonAktivitas,
+            ],
+             [
                 'label' => 'Notifikasi',
                 'route' => 'notifications.index',
                 'patterns' => ['notifications.*'],
                 'icon' => $ikonNotifikasi,
-            ],
-            [
-                'label' => 'Ulasan dan Laporan',
-                'route' => 'pencari.ulasan-laporan',
-                'patterns' => ['pencari.ulasan-laporan'],
-                'icon' => $ikonAktivitas,
             ],
             [
                 'label' => 'Profil',
@@ -159,7 +158,6 @@
                 'icon' => $ikonProfil,
             ],
         ];
-
 
     // MENU PEMILIK KOS
     } else {
