@@ -1,22 +1,13 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
+@extends('layouts.dashboard')
+@section('content')
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Notifikasi - KosLoka</title>
 
     <style>
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
-        }
-
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f8f5;
-            color: #263b2d;
-            padding: 30px 20px;
         }
 
         .container {
@@ -161,7 +152,7 @@
             </p>
         </div>
 
-        <a href="{{ url('/dashboard') }}" class="btn btn-light">
+        <a href="{{ route('pencari.dashboard') }}" class="btn btn-light">
             Kembali
         </a>
     </div>
@@ -232,5 +223,4 @@
     @endforelse
 
 </div>
-</body>
-</html>
+@endsection

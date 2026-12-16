@@ -1,4 +1,3 @@
-
 @php
     $kelasTautan = !empty($mobile)
         ? 'rounded-xl px-3 py-2.5 hover:bg-brand-50 hover:text-brand-800'
@@ -19,13 +18,9 @@
     Cari Kos
 </a>
 
-<a href="{{ route('tentang') }}"
-   class="{{ $kelasTautan }} {{ request()->routeIs('tentang') ? 'text-brand-700' : '' }}">
-    Tentang
-</a>
-
-<a href="{{ route('peta-kos') }}" class="{{ $kelasTautan }} {{ request()->routeIs('peta-kos') ? 'text-brand-700' : '' }}">
-    Peta Kos
+<a href="{{ route('peta-kos') }}"
+   class="{{ $kelasTautan }} {{ request()->routeIs('peta-kos') ? 'text-brand-700' : '' }}">
+    Jelajahi Kos
 </a>
 
 <a href="{{ route('beranda') }}#tentang" class="{{ $kelasTautan }}">Tentang</a>
@@ -51,16 +46,19 @@
         </a>
     @endif
 
-    <a href="{{ route('profil.edit') }}" class="{{ $kelasTautan }}">
-        Profil
-    </a>
+    <a href="{{ route('profil.edit') }}"
+    class="{{ !empty($mobile)
+            ? 'flex items-center gap-2 rounded-xl px-3 py-2.5 hover:bg-brand-50 hover:text-brand-800'
+            : 'flex items-center gap-2 hover:text-brand-700' }}">
 
-    <span class="{{ !empty($mobile) ? 'flex items-center gap-2 px-3 py-2 text-slate-500' : 'flex items-center gap-2 text-slate-500' }}">
-        <span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white" aria-hidden="true">
+        <span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">
             {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
         </span>
-        {{ auth()->user()->name }}
-    </span>
+
+        <span>
+            {{ auth()->user()->name }}
+        </span>
+    </a>
 
     <form action="{{ route('logout') }}" method="POST" class="{{ !empty($mobile) ? '' : 'inline' }}">
         @csrf

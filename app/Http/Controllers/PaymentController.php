@@ -22,7 +22,66 @@ class PaymentController extends Controller
             ->latest()
             ->get();
 
-        return view('payments.index', compact('payments'));
+        $rentals = Rental::where('id_pencari', Auth::id())
+            ->where('status_sewa', 'aktif')
+            ->with('payments')
+            ->get();
+
+        $tagihanBelumLunas = [];
+
+        foreach ($rentals as $rental) {
+            $tanggalMulai = Carbon::parse($rental->tanggal_mulai)->startOfDay();
+            $tanggalSelesai = Carbon::parse($rental->tanggal_selesai)->startOfDay();
+
+            $bulanKe = 0;
+
+            while (true) {
+                $jatuhTempo = $tanggalMulai->copy()->addMonthsNoOverflow($bulanKe);
+
+                if (
+                    $jatuhTempo->gt(now()->startOfDay()) ||
+                    $jatuhTempo->gt($tanggalSelesai)
+                ) {
+                    break;
+                }
+
+                $tanggalTagihan = $jatuhTempo->toDateString();
+
+                $pembayaran = $rental->payments->first(function ($item) use ($tanggalTagihan) {
+                    return Carbon::parse($item->bulan_pembayaran)->toDateString() === $tanggalTagihan;
+                });
+
+                if (!$pembayaran || $pembayaran->status_pembayaran === 'ditolak') {
+                    $tagihanBelumLunas[] = [
+                        'id_sewa' => $rental->id,
+                        'tanggal' => $tanggalTagihan,
+                        'nominal' => $rental->harga_per_bulan,
+                        'status' => $pembayaran ? 'ditolak' : 'belum_dibayar',
+                        'catatan' => $pembayaran?->catatan_pemeriksa,
+                    ];
+                }
+
+                $bulanKe++;
+            }
+        }
+
+        $totalBelumLunas = collect($tagihanBelumLunas)->sum('nominal');
+
+        $totalMenunggu = $payments
+            ->where('status_pembayaran', 'menunggu')
+            ->sum('total_pembayaran');
+
+        $totalLunas = $payments
+            ->where('status_pembayaran', 'diverifikasi')
+            ->sum('total_pembayaran');
+
+        return view('payments.index', compact(
+            'payments',
+            'tagihanBelumLunas',
+            'totalBelumLunas',
+            'totalMenunggu',
+            'totalLunas'
+        ));
     }
 
     // Menampilkan seluruh pembayaran untuk admin

@@ -1,5 +1,5 @@
 {{-- Pencari memakai layout publik, pemilik dan admin memakai layout dasbor. --}}
-@extends(auth()->user()->isPencari() ? 'layouts.app' : 'layouts.dashboard')
+@extends('layouts.dashboard')
 
 @section('title', 'Profil — KOSPOINT')
 
@@ -116,7 +116,126 @@
     </div>
 </form>
 
+@if ($pengguna->isPencari())
+    <div class="mt-6 rounded-xl border border-red-200 bg-red-50 p-5">
+        <h2 class="font-bold text-red-800">Nonaktifkan Akun</h2>
+
+        <p class="mt-2 text-sm text-red-700">
+            Akun kamu akan dinonaktifkan dan tidak bisa digunakan untuk login.
+            Riwayat booking, sewa, dan pembayaran tetap tersimpan.
+            Pastikan semua tanggungan sudah diselesaikan.
+        </p>
+
+        @error('nonaktifkan_akun')
+            <div class="mt-3 rounded-lg bg-white p-3 text-sm text-red-700">
+                {{ $message }}
+            </div>
+        @enderror
+       
+        <form
+            action="{{ route('profil.nonaktifkan-akun') }}"
+            method="POST"
+            class="mt-4"
+        >
+            @csrf
+
+            <label for="current_password_nonaktif"
+                class="mb-2 block text-sm font-semibold text-slate-700">
+                Masukkan password saat ini
+            </label>
+
+            <input
+                type="password"
+                id="current_password_nonaktif"
+                name="current_password"
+                required
+                autocomplete="current-password"
+                class="kp-input w-full"
+                placeholder="Password saat ini"
+            >
+
+            @error('current_password')
+                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+            @enderror
+
+            <button
+                type="button"
+                id="bukaModalNonaktif"
+                class="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+            >
+                Nonaktifkan Akun Saya
+            </button>
+
+            <!-- POP-UP KONFIRMASI -->
+            <div
+                id="modalNonaktif"
+                class="fixed inset-0 z-[9999] hidden items-center justify-center bg-slate-900/60 p-4"
+                aria-hidden="true"
+            >
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="judulModalNonaktif"
+                    class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+                >
+                    <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-3xl text-red-600">
+                        !
+                    </div>
+
+                    <h2
+                        id="judulModalNonaktif"
+                        class="mt-4 text-center text-xl font-bold text-slate-800"
+                    >
+                        Nonaktifkan Akun?
+                    </h2>
+
+                    <p class="mt-3 text-center text-sm leading-6 text-slate-600">
+                        Apakah kamu yakin ingin menonaktifkan akun KOSPOINT?
+                        Kamu tidak dapat login kembali selama akun berstatus nonaktif.
+                        Riwayat transaksi tetap tersimpan.
+                    </p>
+
+                    <div class="mt-6 flex justify-center gap-3">
+                        <button
+                            type="button"
+                            id="tutupModalNonaktif"
+                            class="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                            Batal
+                        </button>
+
+                        <button
+                            type="submit"
+                            class="rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                        >
+                            Ya, Nonaktifkan Akun
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+@endif
+
 <script>
+     // Pop-up konfirmasi nonaktifkan akun
+    const modalNonaktif = document.getElementById('modalNonaktif');
+    const bukaModalNonaktif = document.getElementById('bukaModalNonaktif');
+    const tutupModalNonaktif = document.getElementById('tutupModalNonaktif');
+
+    bukaModalNonaktif?.addEventListener('click', function () {
+        modalNonaktif.classList.remove('hidden');
+        modalNonaktif.classList.add('flex');
+        modalNonaktif.setAttribute('aria-hidden', 'false');
+    });
+
+    tutupModalNonaktif?.addEventListener('click', function () {
+        modalNonaktif.classList.add('hidden');
+        modalNonaktif.classList.remove('flex');
+        modalNonaktif.setAttribute('aria-hidden', 'true');
+    });
+    
+    // Fungsi tampil/sembunyikan password
     function togglePassword(id, button) {
         const input = document.getElementById(id);
         const tampil = input.type === 'password';

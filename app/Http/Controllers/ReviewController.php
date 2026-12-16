@@ -59,7 +59,7 @@ class ReviewController extends Controller
             'status_ulasan' => 'menunggu',
         ]);
 
-        return redirect()->route('reviews.index')
+       return redirect()->route('pencari.ulasan-laporan')
             ->with('success', 'Ulasan berhasil dikirim dan menunggu moderasi admin.');
     }
 

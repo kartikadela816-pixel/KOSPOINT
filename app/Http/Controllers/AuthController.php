@@ -102,6 +102,10 @@ if (Auth::user()->status_akun === 'nonaktif') {
             return redirect()->route('pemilik.dashboard');
         }
 
+        if ($user->role === 'pencari') {
+            return redirect()->route('pencari.dashboard');
+        }
+
         return redirect()->route('beranda');
     }
 }

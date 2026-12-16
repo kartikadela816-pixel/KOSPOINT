@@ -60,13 +60,30 @@ class DashboardController extends Controller
         ]);
     }
 
+
     // DASHBOARD PENCARI
     public function pencari()
     {
         $idPengguna = auth()->id();
 
+        $rekomendasiKos = Kos::where('status_kos', 'aktif')
+            ->with([
+                'fotoKos' => function ($query) {
+                    $query->orderBy('urutan')->limit(1);
+                },
+            ])
+            ->withCount([
+                'kamar as kamar_tersedia_count' => function ($query) {
+                    $query->where('status_kamar', 'tersedia');
+                },
+            ])
+            ->withMin('kamar as harga_mulai', 'harga_per_bulan')
+            ->latest()
+            ->take(4)
+            ->get();
+
         return view('pencari.dashboard', [
-            'totalFavorit' => Favorite::where('id_user', $idPengguna)->count(),
+            'totalFavorit' => Favorite::where('user_id', $idPengguna)->count(),
 
             'totalBooking' => Booking::where('id_pencari', $idPengguna)->count(),
 
@@ -74,15 +91,13 @@ class DashboardController extends Controller
                 ->where('status_booking', 'menunggu')
                 ->count(),
 
-            'totalSewa' => Rental::where('id_penyewa', $idPengguna)->count(),
+            'totalSewa' => Rental::where('id_pencari', $idPengguna)->count(),
 
-            'sewaAktif' => Rental::where('id_penyewa', $idPengguna)
+            'sewaAktif' => Rental::where('id_pencari', $idPengguna)
                 ->where('status_sewa', 'aktif')
                 ->count(),
 
-            'totalPembayaran' => Payment::whereHas('rental', function ($query) use ($idPengguna) {
-                $query->where('id_penyewa', $idPengguna);
-            })->count(),
+            'totalPembayaran' => Payment::where('id_pencari', $idPengguna)->count(),
 
             'notifikasiTerbaru' => Notification::where('id_user', $idPengguna)
                 ->latest()
@@ -95,24 +110,16 @@ class DashboardController extends Controller
                 ->take(5)
                 ->get(),
 
-            'favoritTerbaru' => Favorite::where('id_user', $idPengguna)
+            'favoritTerbaru' => Favorite::where('user_id', $idPengguna)
                 ->with('kos')
                 ->latest()
                 ->take(4)
                 ->get(),
 
-            'rekomendasiKos' => Kos::where('status_kos', 'aktif')
-                ->with('pemilik:id,name')
-                ->withCount([
-                    'kamar as kamar_tersedia_count' => fn ($query) =>
-                        $query->where('status_kamar', 'tersedia')
-                ])
-                ->withMin('kamar as harga_mulai', 'harga_per_bulan')
-                ->latest()
-                ->take(4)
-                ->get(),
+            'rekomendasiKos' => $rekomendasiKos,
         ]);
     }
+
 
     // DASHBOARD ADMIN
     public function admin()

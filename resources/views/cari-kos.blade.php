@@ -1,6 +1,6 @@
-@extends('layouts.app')
+@extends(auth()->check() && auth()->user()->role === 'pencari' ? 'layouts.dashboard' : 'layouts.app')
 
-@section('title', 'Cari Kos — KOSPOINT')
+@section('title', 'Cari Kos - KOSPOINT')
 
 @section('content')
 <section class="bg-gradient-to-br from-emerald-50 via-white to-green-50">
@@ -90,10 +90,17 @@
         @else
             <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 @foreach ($kos as $item)
-                    <article class="kp-kartu flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lg">
+                    <article class="kp-kartu relative flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lg">
+
+                        {{-- LINK KARTU MENUJU DETAIL KOS --}}
+                        <a href="{{ route('detail-kos', $item->id) }}"
+                           class="absolute inset-0 z-10"
+                           aria-label="Lihat detail {{ $item->nama_kos }}">
+                        </a>
+
                         <div class="flex h-40 items-center justify-center bg-gradient-to-br from-green-100 to-emerald-50">
                             <div class="text-center">
-                                <span class="text-5xl">⌂</span>
+                                <span class="text-5xl">&#9881;</span>
                                 <p class="mt-2 text-sm font-semibold text-green-800">
                                     KOSPOINT
                                 </p>
@@ -115,7 +122,9 @@
                             </p>
 
                             <div class="mt-5">
-                                <p class="text-xs text-slate-500">Harga mulai dari</p>
+                                <p class="text-xs text-slate-500">
+                                    Harga mulai dari
+                                </p>
                                 <p class="mt-1 text-xl font-extrabold text-green-700">
                                     {{ $item->harga_mulai !== null
                                         ? 'Rp '.number_format($item->harga_mulai, 0, ',', '.')
@@ -133,16 +142,16 @@
 
                                 <div class="flex flex-wrap items-center justify-between gap-3">
                                     <a href="{{ route('detail-kos', $item->id) }}"
-                                       class="kp-tombol rounded-xl px-4 py-2 text-sm">
+                                       class="kp-tombol relative z-20 rounded-xl px-4 py-2 text-sm">
                                         Lihat Detail
                                     </a>
 
                                     @if ($item->nomor_whatsapp)
                                         <a href="https://wa.me/{{ preg_replace('/^0/', '62', preg_replace('/\D/', '', $item->nomor_whatsapp)) }}"
                                            target="_blank"
-                                           rel="noopener"
-                                           class="text-sm font-bold text-green-700 hover:text-green-800">
-                                            Hubungi Pemilik →
+                                           rel="noopener noreferrer"
+                                           class="relative z-20 text-sm font-bold text-green-700 hover:text-green-800">
+                                            Hubungi Pemilik &rarr;
                                         </a>
                                     @endif
                                 </div>

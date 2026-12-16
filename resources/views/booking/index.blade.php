@@ -1,4 +1,4 @@
-@extends('booking.layout')
+@extends('layouts.dashboard')
 @section('title', 'Booking Saya')
 
 @section('content')

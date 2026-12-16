@@ -61,10 +61,7 @@ Route::get('/', function (Request $request) use ($buatQueryKos) {
             'admin' => redirect()->route('admin.dashboard'),
             'pemilik' => redirect()->route('pemilik.dashboard'),
             'super_admin' => redirect()->route('super_admin.dashboard'),
-            'pencari' => view('beranda', [
-                'kos' => $buatQueryKos($request)->latest()->take(6)->get(),
-                'halamanCari' => false,
-            ]),
+            'pencari' => redirect()->route('pencari.dashboard'),
             default => abort(403),
         };
     }
@@ -160,6 +157,12 @@ Route::middleware('auth')->group(function () {
 
         Route::delete('/favorit/{favorite}', [FavoriteController::class, 'destroy'])
             ->name('favorit.destroy');
+
+        Route::post('/profil/nonaktifkan-akun', [ProfilController::class, 'nonaktifkanAkun'])
+            ->name('profil.nonaktifkan-akun');
+
+        Route::get('/ulasan-laporan', [ReportController::class, 'pencariIndex'])
+            ->name('pencari.ulasan-laporan');
     });
 
     // PROFIL SEMUA ROLE
@@ -175,9 +178,9 @@ Route::middleware('auth')->group(function () {
     });
 
     // DASHBOARD
-    Route::get('/pencari/dashboard', function () {
-        return redirect()->route('beranda');
-    })->middleware('role:pencari')->name('pencari.dashboard');
+    Route::get('/pencari/dashboard', [DashboardController::class, 'pencari'])
+        ->middleware('role:pencari')
+        ->name('pencari.dashboard');
 
     Route::get('/pemilik/dashboard', [DashboardController::class, 'pemilik'])
         ->middleware('role:pemilik')->name('pemilik.dashboard');

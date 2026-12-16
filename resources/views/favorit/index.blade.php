@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends(auth()->check() && auth()->user()->role === 'pencari' ? 'layouts.dashboard' : 'layouts.app')
 
 @section('title', 'Favorit Saya - KOSPOINT')
 

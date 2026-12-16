@@ -8,6 +8,9 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use App\Models\Booking;
+use App\Models\Payment;
+use App\Models\Rental;
 
 class PenggunaController extends Controller
 {
@@ -210,6 +213,21 @@ class PenggunaController extends Controller
 
         if ($pengguna->id === auth()->id()) {
             return back()->with('galat', 'Anda tidak bisa menghapus akun sendiri.');
+        }
+
+        // Pencari yang memiliki riwayat transaksi tidak boleh dihapus permanen.
+        if ($pengguna->isPencari()) {
+            $punyaRiwayatTransaksi =
+                Booking::where('id_pencari', $pengguna->id)->exists()
+                || Rental::where('id_pencari', $pengguna->id)->exists()
+                || Payment::where('id_pencari', $pengguna->id)->exists();
+
+            if ($punyaRiwayatTransaksi) {
+                return back()->with(
+                    'galat',
+                    'Akun pencari ini memiliki riwayat booking, sewa, atau pembayaran. Akun hanya boleh dinonaktifkan agar riwayat transaksi tetap tersimpan.'
+                );
+            }
         }
 
         if (Kos::withTrashed()->where('id_pemilik', $pengguna->id)->exists()) {
