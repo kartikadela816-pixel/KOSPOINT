@@ -102,12 +102,6 @@
     <div class="card">
         <h3>Berikan Ulasan</h3>
 
-        @php
-            $rentalsBelumDiulas = $rentals->filter(function ($rental) {
-                return $rental->reviews->isEmpty();
-            });
-        @endphp
-
         @if($rentalsBelumDiulas->isNotEmpty())
             <form action="{{ route('reviews.store') }}" method="POST">
                 @csrf

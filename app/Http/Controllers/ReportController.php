@@ -57,15 +57,22 @@ class ReportController extends Controller
     /**
      * Memperbarui status dan memberikan tanggapan admin.
      */
-    public function update(Request $request, Report $report)
-    {
-        $validated = $request->validate([
-            'status' => ['required', 'in:menunggu,diproses,selesai,ditolak'],
-            'tanggapan' => ['nullable', 'string', 'max:5000'],
-        ]);
 
-        $report->update($validated);
+public function update(Request $request, Report $report)
+{
+    $validated = $request->validate([
+        'status' => ['required', 'in:menunggu,diproses,selesai,ditolak'],
+        'tanggapan' => ['nullable', 'string', 'max:5000'],
+    ]);
 
+    // Simpan status sebelum diperbarui.
+    $statusLama = $report->status;
+
+    // Perbarui status dan tanggapan.
+    $report->update($validated);
+
+    // Kirim notifikasi hanya jika status benar-benar berubah.
+    if ($statusLama !== $report->status) {
         Notification::create([
             'id_user' => $report->id_pelapor,
             'judul' => 'Pembaruan Laporan',
@@ -75,8 +82,10 @@ class ReportController extends Controller
             'tipe' => 'laporan',
             'dibaca' => false,
         ]);
-
-        return redirect()->route('admin.reports.index')
-            ->with('success', 'Laporan berhasil diperbarui.');
     }
+
+    return redirect()->route('admin.reports.index')
+        ->with('success', 'Laporan berhasil diperbarui.');
+}
+
 }

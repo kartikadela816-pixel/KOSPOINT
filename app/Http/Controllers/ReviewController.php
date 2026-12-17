@@ -12,23 +12,24 @@ use Illuminate\Validation\Rule;
 class ReviewController extends Controller
 {
     // Ulasan milik pencari
-    public function index()
-    {
-        $rentals = Rental::with(['kamar.kos', 'reviews'])
-            ->where('id_pencari', Auth::id())
-            ->whereIn('status_sewa', ['aktif', 'selesai'])
-            ->latest()
-            ->get();
+   public function index()
+{
+    $rentalsBelumDiulas = Rental::with(['kamar.kos'])
+        ->where('id_pencari', Auth::id())
+        ->whereIn('status_sewa', ['aktif', 'selesai'])
+        ->whereDoesntHave('reviews')
+        ->latest()
+        ->get();
 
-        $reviews = Review::with('rental.kamar.kos')
-            ->whereHas('rental', function ($query) {
-                $query->where('id_pencari', Auth::id());
-            })
-            ->latest()
-            ->get();
+    $reviews = Review::with('rental.kamar.kos')
+        ->whereHas('rental', function ($query) {
+            $query->where('id_pencari', Auth::id());
+        })
+        ->latest()
+        ->get();
 
-        return view('reviews.index', compact('rentals', 'reviews'));
-    }
+    return view('reviews.index', compact('rentalsBelumDiulas', 'reviews'));
+}
 
     // Pencari mengirim ulasan
     public function store(Request $request)
@@ -88,18 +89,24 @@ class ReviewController extends Controller
     }
 
     // Admin memoderasi ulasan
-    public function update(Request $request, Review $review)
-    {
-        $validated = $request->validate([
-            'status_ulasan' => [
-                'required',
-                Rule::in(['ditampilkan', 'disembunyikan']),
-            ],
-            'catatan_admin' => ['nullable', 'string', 'max:5000'],
-        ]);
+public function update(Request $request, Review $review)
+{
+    $validated = $request->validate([
+        'status_ulasan' => [
+            'required',
+            Rule::in(['ditampilkan', 'disembunyikan']),
+        ],
+        'catatan_admin' => ['nullable', 'string', 'max:5000'],
+    ]);
 
-        $review->update($validated);
+    // Simpan status sebelum diperbarui.
+    $statusLama = $review->status_ulasan;
 
+    // Perbarui status dan catatan admin.
+    $review->update($validated);
+
+    // Notifikasi hanya dikirim jika status berubah.
+    if ($statusLama !== $review->status_ulasan) {
         Notification::create([
             'id_user' => $review->rental->id_pencari,
             'judul' => 'Pembaruan Ulasan',
@@ -108,8 +115,10 @@ class ReviewController extends Controller
             'tipe' => 'ulasan',
             'dibaca' => false,
         ]);
-
-        return redirect()->route('admin.reviews.index')
-            ->with('success', 'Ulasan berhasil diperbarui.');
     }
+
+    return redirect()->route('admin.reviews.index')
+        ->with('success', 'Ulasan berhasil diperbarui.');
+}
+
 }
