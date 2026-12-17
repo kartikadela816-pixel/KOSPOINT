@@ -11,14 +11,14 @@ class Notification extends Model
         'id_user',
         'judul',
         'pesan',
-        'jenis_notifikasi',
-        'sudah_dibaca',
+        'tipe',
+        'dibaca',
     ];
 
     protected function casts(): array
     {
         return [
-            'sudah_dibaca' => 'boolean',
+            'dibaca' => 'boolean',
         ];
     }
 

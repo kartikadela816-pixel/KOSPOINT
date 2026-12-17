@@ -190,11 +190,11 @@
     </div>
 
     @forelse ($notifications as $notification)
-        <div class="notification-card {{ !$notification->sudah_dibaca ? 'unread' : '' }}">
+        <div class="notification-card {{ !$notification->dibaca ? 'unread' : '' }}">
 
             <div class="notification-content">
 
-                @if (!$notification->sudah_dibaca)
+                @if (!$notification->dibaca)
                     <span class="status">Belum dibaca</span>
                 @else
                     <span class="status">Sudah dibaca</span>
@@ -205,14 +205,14 @@
                 <p>{{ $notification->pesan }}</p>
 
                 <span class="notification-meta">
-                    Jenis: {{ ucfirst($notification->jenis_notifikasi ?? 'Informasi') }}
+                    Jenis: {{ ucfirst($notification->tipe ?? 'Informasi') }}
                     |
                     {{ $notification->created_at?->format('d M Y, H:i') ?? '-' }}
                 </span>
 
             </div>
 
-            @if (!$notification->sudah_dibaca)
+            @if (!$notification->dibaca)
                 <form action="{{ route('notifications.read', $notification->id) }}" method="POST">
                     @csrf
                     @method('PATCH')

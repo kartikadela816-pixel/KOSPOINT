@@ -9,9 +9,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Rental extends Model
 {
     protected $fillable = [
-        'id_booking', 'id_pencari', 'id_kamar', 'tanggal_mulai', 'tanggal_selesai',
-        'harga_per_bulan', 'uang_jaminan', 'status_sewa',
-        'status_perpanjangan', 'tanggal_selesai_diminta',
+        'id_booking',
+        'id_pencari',
+        'id_kamar',
+        'tanggal_mulai',
+        'tanggal_selesai',
+        'harga_per_bulan',
+        'uang_jaminan',
+        'status_sewa',
+        'status_perpanjangan',
+        'tanggal_selesai_diminta',
     ];
 
     protected $casts = [
@@ -45,5 +52,10 @@ class Rental extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class, 'id_sewa');
+    }
+
+    public function extensions(): HasMany
+    {
+        return $this->hasMany(RentalExtension::class, 'id_sewa');
     }
 }

@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\KamarKos;
 use App\Models\Kos;
 use App\Models\Rental;
+use App\Models\Notification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RentalController extends Controller
 {
@@ -15,7 +17,8 @@ class RentalController extends Controller
     {
         $user = Auth::user();
 
-        $query = Rental::with(['kamar', 'pencari'])->latest('tanggal_mulai');
+        $query = Rental::with(['kamar', 'pencari'])
+            ->latest('tanggal_mulai');
 
         if ($user->isPemilik()) {
             $query->whereIn('id_kamar', $this->kamarMilikPemilik());
@@ -41,7 +44,12 @@ class RentalController extends Controller
 
         abort_unless($boleh, 403);
 
-        $rental->load(['kamar', 'pencari', 'booking']);
+        $rental->load([
+            'kamar',
+            'pencari',
+            'booking',
+            'extensions',
+        ]);
 
         return view('rental.show', compact('rental'));
     }
@@ -49,17 +57,29 @@ class RentalController extends Controller
     public function ajukanPerpanjangan(Request $request, Rental $rental)
     {
         abort_unless(Auth::user()->isPencari(), 403);
-        abort_unless((int) $rental->id_pencari === (int) Auth::id(), 403);
+        abort_unless(
+            (int) $rental->id_pencari === (int) Auth::id(),
+            403
+        );
 
         if ($rental->status_sewa !== 'aktif') {
             return back()->withErrors([
-                'tanggal_selesai_diminta' => 'Sewa tidak aktif sehingga tidak dapat diperpanjang.',
+                'tanggal_selesai_diminta' =>
+                    'Sewa tidak aktif sehingga tidak dapat diperpanjang.',
             ]);
         }
 
-        if ($rental->status_perpanjangan === 'diajukan') {
+        $sudahAda = $rental->extensions()
+            ->whereIn('status_perpanjangan', [
+                'diajukan',
+                'disetujui',
+            ])
+            ->exists();
+
+        if ($sudahAda) {
             return back()->withErrors([
-                'tanggal_selesai_diminta' => 'Pengajuan perpanjangan sedang menunggu persetujuan pemilik.',
+                'tanggal_selesai_diminta' =>
+                    'Masih ada pengajuan perpanjangan yang belum selesai.',
             ]);
         }
 
@@ -71,10 +91,61 @@ class RentalController extends Controller
             ],
         ]);
 
-        $rental->update([
-            'status_perpanjangan' => 'diajukan',
-            'tanggal_selesai_diminta' => $validated['tanggal_selesai_diminta'],
-        ]);
+        DB::transaction(function () use ($rental, $validated) {
+            $data = Rental::whereKey($rental->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $tanggalSebelumnya = $data->tanggal_selesai->copy();
+            $tanggalDiminta = \Carbon\Carbon::parse(
+                $validated['tanggal_selesai_diminta']
+            );
+
+            $jumlahBulan = $tanggalSebelumnya->diffInMonths(
+                $tanggalDiminta
+            );
+
+            if (
+                $jumlahBulan < 1
+                || $tanggalSebelumnya->copy()
+                    ->addMonthsNoOverflow($jumlahBulan)
+                    ->toDateString() !== $tanggalDiminta->toDateString()
+            ) {
+                throw ValidationException::withMessages([
+                    'tanggal_selesai_diminta' =>
+                        'Perpanjangan harus menggunakan kelipatan satu bulan penuh.',
+                ]);
+            }
+
+            $data->extensions()->create([
+                'tanggal_selesai_sebelumnya' =>
+                    $tanggalSebelumnya->toDateString(),
+                'tanggal_selesai_diminta' =>
+                    $tanggalDiminta->toDateString(),
+                'status_perpanjangan' => 'diajukan',
+            ]);
+
+            // Sinkronisasi sementara dengan kolom lama untuk tampilan.
+            $data->update([
+                'status_perpanjangan' => 'diajukan',
+                'tanggal_selesai_diminta' => $tanggalDiminta,
+            ]);
+        });
+
+        $pemilik = Kos::whereIn(
+            'id',
+            KamarKos::whereKey($rental->id_kamar)->pluck('id_kos')
+        )->value('id_pemilik');
+
+        if ($pemilik) {
+            Notification::create([
+                'id_user' => $pemilik,
+                'judul' => 'Pengajuan Perpanjangan Sewa',
+                'pesan' => 'Penyewa mengajukan perpanjangan masa sewa.',
+                'tipe' => 'sewa',
+                'dibaca' => false,
+            ]);
+        }
 
         return redirect()->route('rental.show', $rental->id)
             ->with('success', 'Pengajuan perpanjangan berhasil dikirim.');
@@ -93,23 +164,41 @@ class RentalController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $extension = $data->extensions()
+                ->where('status_perpanjangan', 'diajukan')
+                ->lockForUpdate()
+                ->latest()
+                ->first();
+
             abort_unless(
-                $data->status_sewa === 'aktif'
-                && $data->status_perpanjangan === 'diajukan'
-                && $data->tanggal_selesai_diminta !== null
-                && $data->tanggal_selesai_diminta->gt($data->tanggal_selesai),
+                $data->status_sewa === 'aktif' && $extension,
                 422,
-                'Pengajuan perpanjangan tidak valid.'
+                'Tidak ada pengajuan perpanjangan yang menunggu persetujuan.'
             );
 
-            $data->update([
-                'tanggal_selesai' => $data->tanggal_selesai_diminta,
+            $extension->update([
                 'status_perpanjangan' => 'disetujui',
+                'tanggal_ditanggapi' => now(),
+            ]);
+
+            // Tanggal selesai sewa TIDAK diubah di sini.
+            // Tanggal baru diperbarui setelah pembayaran berhasil.
+
+            $data->update([
+                'status_perpanjangan' => 'disetujui',
+            ]);
+
+            Notification::create([
+                'id_user' => $data->id_pencari,
+                'judul' => 'Perpanjangan Sewa Disetujui',
+                'pesan' => 'Pengajuan perpanjangan disetujui. Silakan lanjutkan pembayaran.',
+                'tipe' => 'sewa',
+                'dibaca' => false,
             ]);
         });
 
         return redirect()->route('rental.show', $rental->id)
-            ->with('success', 'Perpanjangan masa sewa berhasil disetujui.');
+            ->with('success', 'Pengajuan disetujui. Penyewa dapat melanjutkan pembayaran.');
     }
 
     public function tolakPerpanjangan(Rental $rental)
@@ -125,15 +214,33 @@ class RentalController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $extension = $data->extensions()
+                ->where('status_perpanjangan', 'diajukan')
+                ->lockForUpdate()
+                ->latest()
+                ->first();
+
             abort_unless(
-                $data->status_sewa === 'aktif'
-                && $data->status_perpanjangan === 'diajukan',
+                $extension,
                 422,
                 'Tidak ada pengajuan perpanjangan yang menunggu persetujuan.'
             );
 
+            $extension->update([
+                'status_perpanjangan' => 'ditolak',
+                'tanggal_ditanggapi' => now(),
+            ]);
+
             $data->update([
                 'status_perpanjangan' => 'ditolak',
+            ]);
+
+            Notification::create([
+                'id_user' => $data->id_pencari,
+                'judul' => 'Perpanjangan Sewa Ditolak',
+                'pesan' => 'Pengajuan perpanjangan masa sewa Anda ditolak oleh pemilik kos.',
+                'tipe' => 'sewa',
+                'dibaca' => false,
             ]);
         });
 
@@ -143,8 +250,10 @@ class RentalController extends Controller
 
     private function kamarMilikPemilik()
     {
-        $idKos = Kos::where('id_pemilik', Auth::id())->pluck('id');
+        $idKos = Kos::where('id_pemilik', Auth::id())
+            ->pluck('id');
 
-        return KamarKos::whereIn('id_kos', $idKos)->pluck('id');
+        return KamarKos::whereIn('id_kos', $idKos)
+            ->pluck('id');
     }
 }

@@ -105,8 +105,8 @@ class ReviewController extends Controller
             'judul' => 'Pembaruan Ulasan',
             'pesan' => 'Status ulasan Anda telah diperbarui menjadi ' .
                 $review->status_ulasan . '.',
-            'jenis_notifikasi' => 'ulasan',
-            'sudah_dibaca' => false,
+            'tipe' => 'ulasan',
+            'dibaca' => false,
         ]);
 
         return redirect()->route('admin.reviews.index')

@@ -1,184 +1,246 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kelola Pembayaran - KosPoint</title>
-    <style>
-        * { box-sizing: border-box; }
+﻿@extends('layouts.dashboard')
 
-        body {
-            font-family: Arial, sans-serif;
-            background: #f0fdf4;
-            color: #1f2937;
-            padding: 25px;
-        }
+@section('title', 'Kelola Pembayaran')
 
-        .container { max-width: 1250px; margin: auto; }
-        h2 { color: #166534; }
+@section('content')
+@php
+    $isSuperAdmin = auth()->user()->isSuperAdmin();
+    $isPemilik = auth()->user()->isPemilik();
+@endphp
 
-        .table-wrapper {
-            background: white;
-            border-radius: 10px;
-            padding: 18px;
-            overflow-x: auto;
-        }
+<div class="space-y-6">
 
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            min-width: 1050px;
-        }
+    {{-- JUDUL HALAMAN --}}
+    <div>
+        <h1 class="text-2xl font-bold text-slate-800">
+            Kelola Pembayaran
+        </h1>
 
-        th, td {
-            padding: 12px;
-            border-bottom: 1px solid #e5e7eb;
-            text-align: left;
-            vertical-align: top;
-        }
+        <p class="mt-1 text-sm text-slate-500">
+            @if ($isPemilik)
+                Periksa pembayaran penyewa dari kos yang Anda kelola.
+            @elseif ($isSuperAdmin)
+                Pantau dan verifikasi seluruh pembayaran pengguna.
+            @else
+                Pantau seluruh pembayaran pengguna. Admin hanya memiliki akses pemantauan.
+            @endif
+        </p>
+    </div>
 
-        th { background: #dcfce7; color: #166534; }
+    {{-- TABEL PEMBAYARAN --}}
+    <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-        .status {
-            display: inline-block;
-            padding: 6px 10px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .menunggu { background: #fef3c7; color: #92400e; }
-        .diverifikasi { background: #dcfce7; color: #166534; }
-        .ditolak { background: #fee2e2; color: #991b1b; }
-
-        .bukti { color: #15803d; }
-
-        .pesan {
-            background: #dcfce7;
-            color: #166534;
-            padding: 12px;
-            border-radius: 7px;
-            margin-bottom: 15px;
-        }
-
-        .error {
-            background: #fee2e2;
-            color: #991b1b;
-            padding: 12px;
-            border-radius: 7px;
-            margin-bottom: 15px;
-        }
-
-        .btn {
-            border: none;
-            border-radius: 5px;
-            padding: 9px 12px;
-            color: white;
-            cursor: pointer;
-            margin: 3px 0;
-        }
-
-        .setujui { background: #15803d; }
-        .tolak { background: #dc2626; }
-
-        .catatan {
-            width: 170px;
-            padding: 8px;
-            border: 1px solid #d1d5db;
-            border-radius: 5px;
-            margin: 5px 0;
-        }
-
-        .kosong { text-align: center; padding: 25px; }
-    </style>
-</head>
-<body>
-<div class="container">
-
-    <h2>Kelola Pembayaran</h2>
-    <p>Periksa bukti pembayaran dan lakukan verifikasi pembayaran pencari.</p>
-
-    @if (session('success'))
-        <div class="pesan">{{ session('success') }}</div>
-    @endif
-
-    @if ($errors->any())
-        <div class="error">
-            @foreach ($errors->all() as $error)
-                <p>{{ $error }}</p>
-            @endforeach
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="font-semibold text-slate-800">
+                Daftar Pembayaran
+            </h2>
+            <p class="mt-1 text-sm text-slate-500">
+                Informasi pembayaran booking dan sewa pengguna.
+            </p>
         </div>
-    @endif
 
-    <div class="table-wrapper">
         @if ($payments->isEmpty())
-            <div class="kosong">Belum ada data pembayaran.</div>
+            <div class="px-5 py-12 text-center">
+                <p class="font-medium text-slate-600">
+                    Belum ada data pembayaran.
+                </p>
+            </div>
         @else
-            <table>
-                <thead>
-                    <tr>
-                        <th>No.</th>
-                        <th>Pencari</th>
-                        <th>Sewa</th>
-                        <th>Periode Tagihan</th>
-                        <th>Total</th>
-                        <th>Metode</th>
-                        <th>Bukti</th>
-                        <th>Status</th>
-                        <th>Catatan</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($payments as $payment)
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[1100px] text-left text-sm">
+
+                    <thead class="bg-emerald-50 text-emerald-800">
                         <tr>
-                            <td>{{ $loop->iteration }}</td>
-                            <td>{{ $payment->pencari->name ?? '-' }}</td>
-                            <td>#{{ $payment->id_sewa }}</td>
-                            <td>
-                                {{ \Carbon\Carbon::parse($payment->bulan_pembayaran)->translatedFormat('d F Y') }}
-                            </td>
-                            <td>
-                                Rp {{ number_format($payment->total_pembayaran, 0, ',', '.') }}
-                            </td>
-                            <td>{{ $payment->metode_bayar }}</td>
-                            <td>
-                                @if ($payment->bukti_pembayaran)
-                                    <a class="bukti"
-                                       href="{{ asset('storage/' . $payment->bukti_pembayaran) }}"
-                                       target="_blank">
-                                        Lihat Bukti
-                                    </a>
-                                @else
-                                    -
-                                @endif
-                            </td>
-                            <td>
+                            <th class="px-4 py-3 font-semibold">No.</th>
+                            <th class="px-4 py-3 font-semibold">Pencari</th>
+                            <th class="px-4 py-3 font-semibold">Sewa / Kos</th>
+                            <th class="px-4 py-3 font-semibold">Periode Tagihan</th>
+                            <th class="px-4 py-3 font-semibold">Jumlah Bayar</th>
+                            <th class="px-4 py-3 font-semibold">Metode</th>
+                            <th class="px-4 py-3 font-semibold">Bukti / Referensi</th>
+                            <th class="px-4 py-3 font-semibold">Status</th>
+                            <th class="px-4 py-3 font-semibold">Catatan</th>
+                            <th class="px-4 py-3 font-semibold">Aksi</th>
+                        </tr>
+                    </thead>
+
+                    <tbody class="divide-y divide-slate-100">
+
+                        @foreach ($payments as $payment)
+                            <tr class="align-top hover:bg-slate-50">
+
+                                <td class="px-4 py-4 text-slate-600">
+                                    {{ $loop->iteration }}
+                                </td>
+
+                                <td class="px-4 py-4 font-medium text-slate-800">
+                                    {{ $payment->pencari->name ?? '-' }}
+                                </td>
+
+                                <td class="px-4 py-4 text-slate-700">
+                                    @if ($payment->jenis_pembayaran === 'booking')
+                                        <span class="font-semibold">
+                                            Booking #{{ $payment->id_booking }}
+                                        </span>
+                                        <br>
+                                        {{ $payment->booking->kamar->kos->nama_kos ?? '-' }}
+                                        <br>
+                                        <span class="text-xs text-slate-500">
+                                            Pembayaran awal booking
+                                        </span>
+                                    @else
+                                        <span class="font-semibold">
+                                            Sewa #{{ $payment->id_sewa }}
+                                        </span>
+                                        <br>
+                                        {{ $payment->rental->kamar->kos->nama_kos ?? '-' }}
+                                    @endif
+                                </td>
+
+                                <td class="px-4 py-4 text-slate-600">
+                                    {{ $payment->bulan_pembayaran
+                                        ? $payment->bulan_pembayaran->translatedFormat('F Y')
+                                        : '-' }}
+                                </td>
+
+                                <td class="px-4 py-4 font-semibold text-slate-800">
+                                    Rp {{ number_format((float) $payment->jumlah_bayar, 0, ',', '.') }}
+                                </td>
+
+                                <td class="px-4 py-4 text-slate-600">
+                                    {{ $payment->metode_pembayaran ?? '-' }}
+
+                                    @if ($payment->gateway_provider === 'fake_qris_sandbox')
+                                        <br>
+                                        <span class="mt-1 inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">
+                                            Simulasi QRIS
+                                        </span>
+                                    @endif
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    @if ($payment->gateway_reference)
+                                        <span class="text-xs text-slate-600">
+                                            {{ $payment->gateway_reference }}
+                                        </span>
+                                        <br>
+                                        <span class="mt-1 inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">
+                                            Bukan QRIS nyata
+                                        </span>
+                                    @elseif ($payment->bukti_pembayaran)
+                                        <a href="{{ asset('storage/' . $payment->bukti_pembayaran) }}"
+                                           target="_blank"
+                                           class="font-semibold text-emerald-700 hover:text-emerald-900 hover:underline">
+                                            Lihat Bukti
+                                        </a>
+                                    @else
+                                        <span class="text-slate-400">-</span>
+                                    @endif
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    @php
+                                        $statusClass = match ($payment->status_pembayaran) {
+                                            'menunggu' => 'bg-amber-100 text-amber-800',
+                                            'berhasil' => 'bg-emerald-100 text-emerald-800',
+                                            'ditolak' => 'bg-red-100 text-red-800',
+                                            default => 'bg-slate-100 text-slate-700',
+                                        };
+                                    @endphp
+
+                                    <span class="inline-block rounded-full px-3 py-1 text-xs font-semibold {{ $statusClass }}">
+                                        {{ ucfirst($payment->status_pembayaran) }}
+                                    </span>
+                                </td>
+
+                                <td class="px-4 py-4 text-slate-600">
+                                    {{ $payment->catatan ?? '-' }}
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    @if ($canProcessPayments && $payment->status_pembayaran === 'menunggu')
+
+                                        @if ($payment->gateway_provider !== 'fake_qris_sandbox')
+                                            <form
+                                                action="{{ route($isSuperAdmin ? 'super_admin.payments.approve' : 'pemilik.payments.approve', $payment->id) }}"
+                                                method="POST"
+                                                onsubmit="return confirm('Setujui pembayaran ini?')"
+                                                class="mb-2">
+                                                @csrf
+                                                @method('PATCH')
+
+                                                <button type="submit"
+                                                        class="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
+                                                    Setujui
+                                                </button>
+                                            </form>
+                                        @endif
+
+                                        <form
+                                            action="{{ route($isSuperAdmin ? 'super_admin.payments.reject' : 'pemilik.payments.reject', $payment->id) }}"
+                                            method="POST"
+                                            onsubmit="return confirm('Tolak pembayaran ini?')">
+                                            @csrf
+                                            @method('PATCH')
+
+                                            <input type="text"
+                                                   name="catatan"
+                                                   maxlength="1000"
+                                                   placeholder="Alasan penolakan"
+                                                   class="mb-2 w-40 rounded-lg border border-slate-300 px-2 py-2 text-xs focus:border-emerald-500 focus:outline-none">
+
+                                            <button type="submit"
+                                                    class="w-full rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">
+                                                Tolak
+                                            </button>
+                                        </form>
+
+                                    @else
+                                        <span class="text-slate-400">-</span>
+                                    @endif
+                                </td>
+
+                            </tr>
+                        @endforeach
+
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </div>
+</div>
+@endsection
                                 <span class="status {{ $payment->status_pembayaran }}">
                                     {{ ucfirst($payment->status_pembayaran) }}
                                 </span>
                             </td>
-                            <td>{{ $payment->catatan_pemeriksa ?? '-' }}</td>
-                            <td>
-                                @if ($payment->status_pembayaran === 'menunggu')
-                                    <form action="{{ route('admin.payments.approve', $payment->id) }}"
-                                          method="POST"
-                                          onsubmit="return confirm('Setujui pembayaran ini?')">
-                                        @csrf
-                                        @method('PATCH')
-                                        <button class="btn setujui" type="submit">
-                                            Setujui
-                                        </button>
-                                    </form>
 
-                                    <form action="{{ route('admin.payments.reject', $payment->id) }}"
-                                          method="POST"
-                                          onsubmit="return confirm('Tolak pembayaran ini?')">
+                            <td>{{ $payment->catatan ?? '-' }}</td>
+
+                            <td>
+                                @if ($canProcessPayments && $payment->status_pembayaran === 'menunggu')
+                                    @if ($payment->gateway_provider !== 'fake_qris_sandbox')
+                                        <form
+                                            action="{{ route($isSuperAdmin ? 'super_admin.payments.approve' : 'pemilik.payments.approve', $payment->id) }}"
+                                            method="POST"
+                                            onsubmit="return confirm('Setujui pembayaran ini?')">
+                                            @csrf
+                                            @method('PATCH')
+                                            <button class="btn setujui" type="submit">
+                                                Setujui
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    <form
+                                        action="{{ route($isSuperAdmin ? 'super_admin.payments.reject' : 'pemilik.payments.reject', $payment->id) }}"
+                                        method="POST"
+                                        onsubmit="return confirm('Tolak pembayaran ini?')">
                                         @csrf
                                         @method('PATCH')
                                         <input class="catatan"
                                                type="text"
-                                               name="catatan_pemeriksa"
+                                               name="catatan"
                                                maxlength="1000"
                                                placeholder="Alasan penolakan">
                                         <button class="btn tolak" type="submit">

@@ -306,6 +306,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/ulasan', [ReviewController::class, 'store'])
             ->name('reviews.store');
 
+// PEMBAYARAN BOOKING
+Route::get('/booking/{booking}/pembayaran', [PaymentController::class, 'createBooking'])
+    ->name('booking.payment.create');
+
+Route::post('/booking/{booking}/pembayaran', [PaymentController::class, 'storeBooking'])
+    ->name('booking.payment.store');
+
         // PEMBAYARAN
         Route::get('/pembayaran', [PaymentController::class, 'index'])
             ->name('payments.index');
@@ -315,15 +322,25 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/pembayaran', [PaymentController::class, 'store'])
             ->name('payments.store');
+
+        Route::post('/pembayaran/{id}/sandbox-confirm', [PaymentController::class, 'confirmSandbox'])
+            ->name('payments.sandbox.confirm');
+
+             // PEMBAYARAN PERPANJANGAN SEWA
+Route::get('/sewa/{rental}/perpanjangan/{extension}/pembayaran', [PaymentController::class, 'createExtension'])
+    ->name('rental.extension.payment.create');
+
+Route::post('/sewa/{rental}/perpanjangan/{extension}/pembayaran', [PaymentController::class, 'storeExtension'])
+    ->name('rental.extension.payment.store');
+
     });
 
-    // ADMIN: PEMBAYARAN, LAPORAN, DAN ULASAN
-    Route::middleware('role:admin,super_admin')
-        ->prefix('admin')->name('admin.')
-        ->group(function () {
 
-            // PEMBAYARAN
-            Route::get('/pembayaran', [PaymentController::class, 'adminIndex'])
+    // PEMILIK: PEMANTAUAN DAN VERIFIKASI PEMBAYARAN KOS MILIKNYA
+    Route::middleware('role:pemilik')
+        ->prefix('pemilik')->name('pemilik.')
+        ->group(function () {
+            Route::get('/pembayaran', [PaymentController::class, 'ownerIndex'])
                 ->name('payments.index');
 
             Route::patch('/pembayaran/{id}/setujui', [PaymentController::class, 'approve'])
@@ -331,6 +348,14 @@ Route::middleware('auth')->group(function () {
 
             Route::patch('/pembayaran/{id}/tolak', [PaymentController::class, 'reject'])
                 ->name('payments.reject');
+        });
+
+    // ADMIN: PEMANTAUAN PEMBAYARAN, LAPORAN, DAN ULASAN
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')->name('admin.')
+        ->group(function () {
+            Route::get('/pembayaran', [PaymentController::class, 'adminIndex'])
+                ->name('payments.index');
 
             // LAPORAN
             Route::get('/laporan', [ReportController::class, 'adminIndex'])
@@ -345,5 +370,16 @@ Route::middleware('auth')->group(function () {
 
             Route::patch('/ulasan/{review}', [ReviewController::class, 'update'])
                 ->name('reviews.update');
+        });
+
+    // SUPER ADMIN: VERIFIKASI SELURUH PEMBAYARAN
+    Route::middleware('role:super_admin')
+        ->prefix('super-admin')->name('super_admin.')
+        ->group(function () {
+            Route::patch('/pembayaran/{id}/setujui', [PaymentController::class, 'approve'])
+                ->name('payments.approve');
+
+            Route::patch('/pembayaran/{id}/tolak', [PaymentController::class, 'reject'])
+                ->name('payments.reject');
         });
 });

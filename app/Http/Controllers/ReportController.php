@@ -2,12 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Kos;
 use App\Models\Report;
 use App\Models\Notification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
 {
@@ -16,16 +14,11 @@ class ReportController extends Controller
      */
     public function index()
     {
-        $reports = Report::with('kos')
-            ->where('id_pelapor', Auth::id())
+        $reports = Report::where('id_pelapor', Auth::id())
             ->latest()
             ->get();
 
-        $kos = Kos::where('status_kos', 'aktif')
-            ->orderBy('nama_kos')
-            ->get();
-
-        return view('reports.index', compact('reports', 'kos'));
+        return view('reports.index', compact('reports'));
     }
 
     /**
@@ -34,21 +27,15 @@ class ReportController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'id_kos' => [
-                'required',
-                'integer',
-                Rule::exists('kos', 'id')->where('status_kos', 'aktif'),
-            ],
-            'jenis_laporan' => ['required', 'string', 'max:100'],
-            'keterangan' => ['required', 'string', 'max:5000'],
+            'judul' => ['required', 'string', 'max:255'],
+            'isi_laporan' => ['required', 'string', 'max:5000'],
         ]);
 
         Report::create([
             'id_pelapor' => Auth::id(),
-            'id_kos' => $validated['id_kos'],
-            'jenis_laporan' => $validated['jenis_laporan'],
-            'keterangan' => $validated['keterangan'],
-            'status_laporan' => 'menunggu',
+            'judul' => $validated['judul'],
+            'isi_laporan' => $validated['isi_laporan'],
+            'status' => 'menunggu',
         ]);
 
         return redirect()->route('reports.index')
@@ -60,7 +47,7 @@ class ReportController extends Controller
      */
     public function adminIndex()
     {
-        $reports = Report::with(['pelapor', 'kos'])
+        $reports = Report::with('pelapor')
             ->latest()
             ->get();
 
@@ -73,11 +60,8 @@ class ReportController extends Controller
     public function update(Request $request, Report $report)
     {
         $validated = $request->validate([
-            'status_laporan' => [
-                'required',
-                Rule::in(['menunggu', 'diproses', 'selesai', 'ditolak']),
-            ],
-            'catatan_admin' => ['nullable', 'string', 'max:5000'],
+            'status' => ['required', 'in:menunggu,diproses,selesai,ditolak'],
+            'tanggapan' => ['nullable', 'string', 'max:5000'],
         ]);
 
         $report->update($validated);
@@ -85,11 +69,11 @@ class ReportController extends Controller
         Notification::create([
             'id_user' => $report->id_pelapor,
             'judul' => 'Pembaruan Laporan',
-            'pesan' => 'Status laporan Anda "' .
-                $report->jenis_laporan . '" telah diperbarui menjadi ' .
-                $report->status_laporan . '.',
-            'jenis_notifikasi' => 'laporan',
-            'sudah_dibaca' => false,
+            'pesan' => 'Status laporan "' .
+                $report->judul . '" telah diperbarui menjadi ' .
+                $report->status . '.',
+            'tipe' => 'laporan',
+            'dibaca' => false,
         ]);
 
         return redirect()->route('admin.reports.index')

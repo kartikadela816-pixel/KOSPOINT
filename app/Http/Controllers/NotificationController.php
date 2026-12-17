@@ -19,7 +19,7 @@ class NotificationController extends Controller
 
         $jumlahBelumDibaca = Auth::user()
             ->notifications()
-            ->where('sudah_dibaca', false)
+            ->where('dibaca', false)
             ->count();
 
         return view('notifications.index', compact(
@@ -38,7 +38,7 @@ class NotificationController extends Controller
             ->findOrFail($id);
 
         $notification->update([
-            'sudah_dibaca' => true,
+            'dibaca' => true,
         ]);
 
         return back()->with('success', 'Notifikasi berhasil ditandai sudah dibaca.');
@@ -51,9 +51,9 @@ class NotificationController extends Controller
     {
         Auth::user()
             ->notifications()
-            ->where('sudah_dibaca', false)
+            ->where('dibaca', false)
             ->update([
-                'sudah_dibaca' => true,
+                'dibaca' => true,
             ]);
 
         return back()->with('success', 'Semua notifikasi berhasil ditandai sudah dibaca.');

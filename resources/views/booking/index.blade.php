@@ -45,6 +45,26 @@
                 </form>
             @endif
 
+@if($b->status_booking === 'diterima' && !$b->rental)
+    @php
+        $pembayaranBooking = \App\Models\Payment::where('id_booking', $b->id)
+            ->where('jenis_pembayaran', 'booking')
+            ->latest()
+            ->first();
+    @endphp
+
+    @if(!$pembayaranBooking || $pembayaranBooking->status_pembayaran === 'ditolak')
+        <a href="{{ route('booking.payment.create', $b) }}"
+           class="bg-emerald-600 text-white px-3 py-1 rounded">
+            Bayar Booking
+        </a>
+    @elseif($pembayaranBooking->status_pembayaran === 'menunggu')
+        <span class="bg-yellow-100 text-yellow-800 px-3 py-1 rounded text-sm">
+            Menunggu Verifikasi Pembayaran
+        </span>
+    @endif
+@endif
+
             @if($b->rental)
                 <a href="{{ route('rental.show', $b->rental) }}"
                    class="bg-emerald-600 text-white px-3 py-1 rounded">Lihat Sewa</a>

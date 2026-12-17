@@ -120,31 +120,15 @@
         <form action="{{ route('reports.store') }}" method="POST">
             @csrf
 
-            <label for="id_kos">Pilih Kos</label>
-            <select name="id_kos" id="id_kos" required>
-                <option value="">-- Pilih Kos --</option>
-                @foreach ($kos as $item)
-                    <option value="{{ $item->id }}"
-                        {{ old('id_kos') == $item->id ? 'selected' : '' }}>
-                        {{ $item->nama_kos }}
-                    </option>
-                @endforeach
-            </select>
+            <label for="judul">Judul Laporan</label>
+            <input type="text" name="judul" id="judul"
+                value="{{ old('judul') }}"
+                placeholder="Contoh: Kerusakan fasilitas kamar" required>
 
-            <label for="jenis_laporan">Jenis Laporan</label>
-            <select name="jenis_laporan" id="jenis_laporan" required>
-                <option value="">-- Pilih Jenis Laporan --</option>
-                <option value="Fasilitas" {{ old('jenis_laporan') == 'Fasilitas' ? 'selected' : '' }}>Fasilitas</option>
-                <option value="Kebersihan" {{ old('jenis_laporan') == 'Kebersihan' ? 'selected' : '' }}>Kebersihan</option>
-                <option value="Keamanan" {{ old('jenis_laporan') == 'Keamanan' ? 'selected' : '' }}>Keamanan</option>
-                <option value="Pelayanan" {{ old('jenis_laporan') == 'Pelayanan' ? 'selected' : '' }}>Pelayanan</option>
-                <option value="Lainnya" {{ old('jenis_laporan') == 'Lainnya' ? 'selected' : '' }}>Lainnya</option>
-            </select>
-
-            <label for="keterangan">Keterangan</label>
-            <textarea name="keterangan" id="keterangan"
+            <label for="isi_laporan">Isi Laporan</label>
+            <textarea name="isi_laporan" id="isi_laporan"
                 placeholder="Jelaskan masalah yang ingin dilaporkan..."
-                required>{{ old('keterangan') }}</textarea>
+                required>{{ old('isi_laporan') }}</textarea>
 
             <button type="submit">Kirim Laporan</button>
         </form>
@@ -160,26 +144,26 @@
                 <thead>
                     <tr>
                         <th>No.</th>
-                        <th>Nama Kos</th>
-                        <th>Jenis Laporan</th>
-                        <th>Keterangan</th>
+                        <th>Judul Laporan</th>
+
+                        <th>Isi Laporan</th>
                         <th>Status</th>
-                        <th>Catatan Admin</th>
+                        <th>Tanggapan Admin</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($reports as $report)
                         <tr>
                             <td>{{ $loop->iteration }}</td>
-                            <td>{{ $report->kos->nama_kos ?? '-' }}</td>
-                            <td>{{ $report->jenis_laporan }}</td>
-                            <td>{{ $report->keterangan }}</td>
+                            <td>{{ $report->judul }}</td>
+
+                            <td>{{ $report->isi_laporan }}</td>
                             <td>
-                                <span class="status {{ $report->status_laporan }}">
-                                    {{ ucfirst($report->status_laporan) }}
+                                <span class="status {{ $report->status }}">
+                                    {{ ucfirst($report->status) }}
                                 </span>
                             </td>
-                            <td>{{ $report->catatan_admin ?? '-' }}</td>
+                            <td>{{ $report->tanggapan ?? '-' }}</td>
                         </tr>
                     @endforeach
                 </tbody>
