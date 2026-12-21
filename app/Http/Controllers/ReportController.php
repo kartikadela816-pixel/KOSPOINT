@@ -72,6 +72,12 @@ class ReportController extends Controller
      */
     public function update(Request $request, Report $report)
     {
+        abort_unless(
+            Auth::user()->role === 'admin' &&
+            Auth::user()->admin_type === 'admin2',
+            403
+        );
+
         $validated = $request->validate([
             'status_laporan' => [
                 'required',

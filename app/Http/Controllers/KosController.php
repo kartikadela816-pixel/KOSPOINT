@@ -8,9 +8,6 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/**
- * CRUD kos. Dipakai pemilik (hanya kos miliknya) serta admin dan super admin (semua kos).
- */
 class KosController extends Controller
 {
     use KelolaKos;
@@ -20,24 +17,33 @@ class KosController extends Controller
         $kos = $this->kosQuery()
             ->with('pemilik:id,name')
             ->withCount('kamar')
-            ->when($request->query('q'), function ($query, $kata) {
-                $query->where(function ($w) use ($kata) {
-                    $w->where('nama_kos', 'like', "%{$kata}%")
-                      ->orWhere('alamat', 'like', "%{$kata}%");
+            ->when($request->filled('q'), function ($query) use ($request) {
+                $query->where(function ($q) use ($request) {
+                    $q->where('nama_kos', 'like', '%' . $request->q . '%')
+                      ->orWhere('alamat', 'like', '%' . $request->q . '%');
                 });
             })
-            ->when($request->query('status'), fn ($query, $status) => $query->where('status_kos', $status))
+            ->when($request->filled('status'), function ($query) use ($request) {
+                $query->where('status_kos', $request->status);
+            })
             ->latest()
             ->paginate(10)
             ->withQueryString();
 
-        return view('kelola.kos.index', ['kos' => $kos, 'prefix' => $this->prefix()]);
+        return view('kelola.kos.index', [
+            'kos' => $kos,
+            'prefix' => $this->prefix(),
+            'apiError' => null,
+        ]);
     }
 
     public function create()
     {
         return view('kelola.kos.create', [
-            'kos' => new Kos(['jenis_kos' => 'campur', 'status_kos' => 'draft']),
+            'kos' => new Kos([
+                'jenis_kos' => 'campur',
+                'status_kos' => 'draft',
+            ]),
             'prefix' => $this->prefix(),
             'daftarPemilik' => $this->daftarPemilik(),
         ]);
@@ -45,35 +51,53 @@ class KosController extends Controller
 
     public function store(Request $request)
     {
-        $data = $request->validate($this->aturan(), $this->pesan(), $this->atribut());
+        $data = $request->validate(
+            $this->aturan(),
+            $this->pesan(),
+            $this->atribut()
+        );
 
-        // Pemilik selalu menjadi pemilik kos yang ia buat sendiri.
-        if (! auth()->user()->isAdminOrSuperAdmin()) {
+        if (auth()->user()->isAdminOrSuperAdmin()) {
+            $pemilikValid = User::where('id', $data['id_pemilik'])
+                ->where('role', 'pemilik')
+                ->where('status_akun', 'aktif')
+                ->exists();
+
+            if (! $pemilikValid) {
+                return back()
+                    ->withErrors(['id_pemilik' => 'Pemilik tidak valid atau tidak aktif.'])
+                    ->withInput();
+            }
+        } else {
             $data['id_pemilik'] = auth()->id();
         }
 
         $kos = Kos::create($data);
 
-        return redirect()->route($this->prefix().'.kos.show', $kos->id)
+        return redirect()
+            ->route($this->prefix() . '.kos.show', $kos->id)
             ->with('sukses', 'Kos berhasil ditambahkan. Sekarang tambahkan kamarnya.');
     }
 
     public function show(string $kos)
     {
-        $kos = $this->kosQuery()
-            ->with([
-                'pemilik:id,name,email,nomor_hp',
-                'kamar' => fn ($q) => $q->orderBy('nomor_kamar'),
-            ])
+        $dataKos = $this->kosQuery()
+            ->with(['pemilik', 'kamar', 'fotoKos'])
             ->findOrFail($kos);
 
-        return view('kelola.kos.show', ['kos' => $kos, 'prefix' => $this->prefix()]);
+        return view('kelola.kos.show', [
+            'kos' => $dataKos,
+            'prefix' => $this->prefix(),
+            'apiError' => null,
+        ]);
     }
 
     public function edit(string $kos)
     {
+        $dataKos = $this->kosQuery()->findOrFail($kos);
+
         return view('kelola.kos.edit', [
-            'kos' => $this->kosQuery()->findOrFail($kos),
+            'kos' => $dataKos,
             'prefix' => $this->prefix(),
             'daftarPemilik' => $this->daftarPemilik(),
         ]);
@@ -81,25 +105,76 @@ class KosController extends Controller
 
     public function update(Request $request, string $kos)
     {
-        $kos = $this->kosQuery()->findOrFail($kos);
-        $kos->update($request->validate($this->aturan(), $this->pesan(), $this->atribut()));
+        $dataKos = $this->kosQuery()->findOrFail($kos);
 
-        return redirect()->route($this->prefix().'.kos.show', $kos->id)
+        $data = $request->validate(
+            $this->aturan(),
+            $this->pesan(),
+            $this->atribut()
+        );
+
+        if (auth()->user()->isAdminOrSuperAdmin()) {
+            $pemilikValid = User::where('id', $data['id_pemilik'])
+                ->where('role', 'pemilik')
+                ->where('status_akun', 'aktif')
+                ->exists();
+
+            if (! $pemilikValid) {
+                return back()
+                    ->withErrors(['id_pemilik' => 'Pemilik tidak valid atau tidak aktif.'])
+                    ->withInput();
+            }
+        } else {
+            unset($data['id_pemilik']);
+        }
+
+        $dataKos->update($data);
+
+        return redirect()
+            ->route($this->prefix() . '.kos.show', $dataKos->id)
             ->with('sukses', 'Data kos berhasil diperbarui.');
     }
 
     public function destroy(string $kos)
     {
-        $kos = $this->kosQuery()->findOrFail($kos);
+        $dataKos = $this->kosQuery()->findOrFail($kos);
 
-        if ($kos->kamar()->whereIn('status_kamar', ['terisi', 'dipesan'])->exists()) {
-            return back()->with('galat', 'Kos tidak bisa dihapus karena masih ada kamar yang terisi atau dipesan.');
+        if ($dataKos->kamar()->whereIn('status_kamar', ['terisi', 'dipesan'])->exists()) {
+            return back()->with(
+                'galat',
+                'Kos tidak dapat dihapus karena masih memiliki kamar terisi atau dipesan.'
+            );
         }
 
-        $kos->delete();
+        $dataKos->delete();
 
-        return redirect()->route($this->prefix().'.kos.index')
+        return redirect()
+            ->route($this->prefix() . '.kos.index')
             ->with('sukses', 'Kos berhasil dihapus.');
+    }
+
+    public function detail(string $kos)
+    {
+        $dataKos = Kos::with(['pemilik', 'kamar', 'fotoKos'])
+            ->where('status_kos', 'aktif')
+            ->findOrFail($kos);
+
+        return view('detail-kos', [
+            'kos' => $dataKos,
+            'sudahFavorit' => false,
+        ]);
+    }
+
+    private function daftarPemilik()
+    {
+        if (! auth()->user()->isAdminOrSuperAdmin()) {
+            return collect();
+        }
+
+        return User::where('role', 'pemilik')
+            ->where('status_akun', 'aktif')
+            ->orderBy('name')
+            ->get(['id', 'name']);
     }
 
     private function aturan(): array
@@ -117,46 +192,10 @@ class KosController extends Controller
             'status_kos' => ['required', Rule::in(['draft', 'aktif', 'nonaktif'])],
         ];
 
-        // Hanya admin dan super admin yang boleh menentukan pemilik kos.
         if (auth()->user()->isAdminOrSuperAdmin()) {
-            $aturan['id_pemilik'] = ['required', Rule::exists('users', 'id')->where('role', 'pemilik')];
+            $aturan['id_pemilik'] = ['required', 'integer', 'min:1'];
         }
 
         return $aturan;
     }
-
-    private function daftarPemilik()
-    {
-        if (! auth()->user()->isAdminOrSuperAdmin()) {
-            return collect();
-        }
-
-        return User::where('role', 'pemilik')->orderBy('name')->get(['id', 'name']);
-    }
-
-    public function detail(string $kos)
-{
-    $dataKos = Kos::query()
-        ->where('status_kos', 'aktif')
-        ->with('pemilik:id,name,nomor_hp')
-        ->with([
-            'fotoKos' => fn ($query) => $query->orderBy('urutan'),
-            'kamar' => fn ($query) => $query->orderBy('nomor_kamar'),
-        ])
-        ->findOrFail($kos);
-
-    $sudahFavorit = false;
-
-    if (auth()->check() && auth()->user()->isPencari()) {
-        $sudahFavorit = auth()->user()
-            ->favorites()
-            ->where('kos_id', $dataKos->id)
-            ->exists();
-    }
-
-    return view('detail-kos', [
-        'kos' => $dataKos,
-        'sudahFavorit' => $sudahFavorit,
-    ]);
-}
 }

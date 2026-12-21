@@ -19,6 +19,15 @@
                 :options="$roleOptions" :value="$pengguna->role"
                 :disabled="$diriSendiri" />
 
+            @if ($kelolaAdmin)
+    <x-select name="admin_type" label="Jenis Admin" required
+        :options="[
+            'admin1' => 'Admin 1',
+            'admin2' => 'Admin 2',
+        ]"
+        :value="old('admin_type', $pengguna->admin_type ?? 'admin1')" />
+@endif
+
             <x-select name="status_akun" label="Status akun" required
                 :options="['aktif' => 'Aktif', 'nonaktif' => 'Nonaktif']"
                 :value="$pengguna->status_akun"

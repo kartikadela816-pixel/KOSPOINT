@@ -13,8 +13,6 @@ class KosSeeder extends Seeder
         $pemilik1 = User::where('email', 'pemilik@kospoint.test')->firstOrFail();
         $pemilik2 = User::where('email', 'pemilik2@kospoint.test')->firstOrFail();
 
-        // [pemilik, nama, jenis, alamat, deskripsi, aturan, wa, lat, lng, status, kamar]
-        // kamar: [nomor, nama, harga, jaminan, kamar mandi, status]
         $daftar = [
             [
                 $pemilik1, 'Kos Putri Melati', 'putri',
@@ -48,8 +46,7 @@ class KosSeeder extends Seeder
                 $pemilik1, 'Kos Campur Asri', 'campur',
                 'Jalan Ahmad Yani No. 3, Banyuwangi',
                 'Kos baru, masih dalam persiapan.',
-                null, '08123456781', null, null, 'draft',
-                [],
+                null, '08123456781', null, null, 'draft', [],
             ],
             [
                 $pemilik2, 'Kos Putra Gandrung', 'putra',
@@ -74,9 +71,15 @@ class KosSeeder extends Seeder
             ],
         ];
 
-        foreach ($daftar as [$pemilik, $nama, $jenis, $alamat, $deskripsi, $aturan, $wa, $lat, $lng, $status, $kamar]) {
-            $kos = Kos::updateOrCreate(
-                ['id_pemilik' => $pemilik->id, 'nama_kos' => $nama],
+        foreach ($daftar as [
+            $pemilik, $nama, $jenis, $alamat, $deskripsi,
+            $aturan, $wa, $lat, $lng, $status, $kamar
+        ]) {
+            $kos = Kos::withTrashed()->firstOrCreate(
+                [
+                    'id_pemilik' => $pemilik->id,
+                    'nama_kos' => $nama,
+                ],
                 [
                     'jenis_kos' => $jenis,
                     'alamat' => $alamat,
@@ -89,8 +92,15 @@ class KosSeeder extends Seeder
                 ]
             );
 
-            foreach ($kamar as [$nomor, $namaKamar, $harga, $jaminan, $mandi, $statusKamar]) {
-                $kos->kamar()->updateOrCreate(
+            // Kos demo yang ditemukan dalam kondisi terhapus dipulihkan.
+            if ($kos->trashed()) {
+                $kos->restore();
+            }
+
+            foreach ($kamar as [
+                $nomor, $namaKamar, $harga, $jaminan, $mandi, $statusKamar
+            ]) {
+                $kos->kamar()->firstOrCreate(
                     ['nomor_kamar' => $nomor],
                     [
                         'nama_kamar' => $namaKamar,

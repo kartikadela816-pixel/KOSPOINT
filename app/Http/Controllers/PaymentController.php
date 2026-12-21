@@ -28,7 +28,14 @@ class PaymentController extends Controller
     // Menampilkan seluruh pembayaran untuk admin
     public function adminIndex()
     {
-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
+abort_unless(
+    Auth::user()->role === 'super_admin' ||
+    (
+        Auth::user()->role === 'admin' &&
+        Auth::user()->admin_type === 'admin2'
+    ),
+    403
+);
 
         $payments = Payment::with(['rental', 'pencari', 'pemeriksa'])
             ->latest()
@@ -202,7 +209,11 @@ class PaymentController extends Controller
     // Menyetujui pembayaran
     public function approve($id)
     {
-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
+abort_unless(
+    Auth::user()->role === 'admin' &&
+    Auth::user()->admin_type === 'admin2',
+    403
+);
 
         DB::transaction(function () use ($id) {
             $payment = Payment::with('pencari')
@@ -239,7 +250,11 @@ class PaymentController extends Controller
     // Menolak pembayaran
     public function reject(Request $request, $id)
     {
-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
+abort_unless(
+    Auth::user()->role === 'admin' &&
+    Auth::user()->admin_type === 'admin2',
+    403
+);
 
         $validated = $request->validate([
             'catatan_pemeriksa' => ['nullable', 'string', 'max:1000'],

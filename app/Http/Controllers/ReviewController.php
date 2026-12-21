@@ -90,6 +90,12 @@ class ReviewController extends Controller
     // Admin memoderasi ulasan
     public function update(Request $request, Review $review)
     {
+        abort_unless(
+            Auth::user()->role === 'admin' &&
+            Auth::user()->admin_type === 'admin2',
+            403
+        );
+
         $validated = $request->validate([
             'status_ulasan' => [
                 'required',

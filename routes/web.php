@@ -1,10 +1,9 @@
+
 <?php
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
-
 use App\Models\Kos;
-
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\RentalController;
@@ -131,6 +130,20 @@ Route::middleware('guest')->group(function () {
 
     Route::post('/login', [AuthController::class, 'login'])
         ->name('login.store');
+
+    // LUPA PASSWORD
+    Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])
+        ->name('password.request');
+
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])
+        ->name('password.email');
+
+    // RESET PASSWORD
+    Route::get('/reset-password', [AuthController::class, 'showResetPassword'])
+        ->name('password.reset');
+
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+        ->name('password.update');
 });
 
 // AREA PENGGUNA LOGIN
@@ -188,7 +201,27 @@ Route::middleware('auth')->group(function () {
     Route::get('/super-admin/dashboard', [DashboardController::class, 'superAdmin'])
         ->middleware('role:super_admin')->name('super_admin.dashboard');
 
-    // ADMIN: PENGELOLAAN PENGGUNA
+    // SUPER ADMIN: MONITORING DATA
+    Route::middleware('role:super_admin')
+        ->prefix('super-admin')->name('super_admin.')
+        ->group(function () {
+            Route::get('/booking', [BookingController::class, 'superAdminIndex'])
+                ->name('booking.index');
+
+            Route::get('/sewa', [RentalController::class, 'superAdminIndex'])
+                ->name('rental.index');
+
+            Route::get('/pembayaran', [PaymentController::class, 'adminIndex'])
+                ->name('payments.index');
+
+            Route::get('/laporan', [ReportController::class, 'adminIndex'])
+                ->name('reports.index');
+
+            Route::get('/ulasan', [ReviewController::class, 'adminIndex'])
+                ->name('reviews.index');
+        });
+
+    // ADMIN 1 DAN SUPER ADMIN: PENGELOLAAN PENGGUNA
     Route::middleware('role:admin,super_admin')
         ->prefix('admin')->name('admin.')
         ->group(function () {
@@ -196,14 +229,13 @@ Route::middleware('auth')->group(function () {
                 ->except(['show']);
         });
 
-    // ADMIN: PENGELOLAAN KOS DAN KAMAR
-    Route::middleware('role:admin,super_admin')
+
+    // ADMIN 1: MENGELOLA KOS DAN KAMAR
+    Route::middleware(['role:admin', 'admin.type:admin1'])
         ->prefix('admin')->name('admin.')
         ->group(function () {
-            Route::get('kamar', [KamarController::class, 'index'])
-                ->name('kamar.index');
-
-            Route::resource('kos', KosController::class);
+            Route::resource('kos', KosController::class)
+                ->except(['index', 'show']);
 
             Route::get('kos/{kos}/kamar/create', [KamarController::class, 'create'])
                 ->name('kos.kamar.create');
@@ -219,6 +251,17 @@ Route::middleware('auth')->group(function () {
 
             Route::delete('kamar/{kamar}', [KamarController::class, 'destroy'])
                 ->name('kamar.destroy');
+        });
+
+        // ADMIN 1 DAN SUPER ADMIN: HANYA MELIHAT KOS DAN KAMAR
+    Route::middleware('role:admin,super_admin')
+        ->prefix('admin')->name('admin.')
+        ->group(function () {
+            Route::get('kamar', [KamarController::class, 'index'])
+                ->name('kamar.index');
+
+            Route::resource('kos', KosController::class)
+                ->only(['index', 'show']);
         });
 
     // PEMILIK: PENGELOLAAN KOS, KAMAR, DAN ULASAN
@@ -317,8 +360,8 @@ Route::middleware('auth')->group(function () {
             ->name('payments.store');
     });
 
-    // ADMIN: PEMBAYARAN, LAPORAN, DAN ULASAN
-    Route::middleware('role:admin,super_admin')
+    // ADMIN 2: PEMBAYARAN, LAPORAN, DAN ULASAN
+    Route::middleware(['role:admin', 'admin.type:admin2'])
         ->prefix('admin')->name('admin.')
         ->group(function () {
 
@@ -346,4 +389,96 @@ Route::middleware('auth')->group(function () {
             Route::patch('/ulasan/{review}', [ReviewController::class, 'update'])
                 ->name('reviews.update');
         });
+});
+
+// TES EXPRESS
+Route::get('/_tes-express', function () {
+    abort_unless(
+        in_array(request()->ip(), ['127.0.0.1', '::1']),
+        404
+    );
+
+    try {
+        $response = \Illuminate\Support\Facades\Http::baseUrl(
+            rtrim(config('services.express_api.base_url'), '/')
+        )
+            ->timeout(15)
+            ->acceptJson()
+            ->asJson()
+            ->post('/api/auth/login', [
+                'email' => 'tes@example.com',
+                'password' => 'password-salah',
+            ]);
+
+        return response()->json([
+            'status' => $response->status(),
+            'response' => $response->json(),
+        ]);
+    } catch (\Illuminate\Http\Client\ConnectionException $e) {
+        return response()->json([
+            'error' => $e->getMessage(),
+        ], 500);
+    }
+});
+
+// TES PHP
+Route::get('/_tes-php', function () {
+    abort_unless(
+        in_array(request()->ip(), ['127.0.0.1', '::1']),
+        404
+    );
+
+    return response()->json([
+        'php_version' => PHP_VERSION,
+        'php_sapi' => PHP_SAPI,
+        'php_binary' => PHP_BINARY,
+        'php_ini' => php_ini_loaded_file(),
+        'openssl_version' => defined('OPENSSL_VERSION_TEXT')
+            ? OPENSSL_VERSION_TEXT
+            : null,
+        'openssl_cafile' => ini_get('openssl.cafile'),
+        'curl_cainfo' => ini_get('curl.cainfo'),
+        'curl_version' => curl_version()['version'] ?? null,
+        'curl_ssl_version' => curl_version()['ssl_version'] ?? null,
+    ]);
+});
+
+// TES CURL BROWSER
+Route::get('/_tes-curl-browser', function () {
+    abort_unless(
+        in_array(request()->ip(), ['127.0.0.1', '::1']),
+        404
+    );
+
+    $ch = curl_init(
+        rtrim(config('services.express_api.base_url'), '/') .
+        '/api/auth/login'
+    );
+
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'email' => 'tes@example.com',
+            'password' => 'password-salah',
+        ]),
+        CURLOPT_TIMEOUT => 15,
+    ]);
+
+    $response = curl_exec($ch);
+
+    $result = [
+        'curl_errno' => curl_errno($ch),
+        'curl_error' => curl_error($ch),
+        'http_status' => curl_getinfo($ch, CURLINFO_HTTP_CODE),
+        'response' => $response,
+    ];
+
+    curl_close($ch);
+
+    return response()->json($result);
 });

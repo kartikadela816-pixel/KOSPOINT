@@ -2,46 +2,86 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Concerns\KelolaKos;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
-/**
- * Profil pengguna: dipakai semua role untuk mengubah data diri dan password.
- */
 class ProfilController extends Controller
 {
-    use KelolaKos;
-
-    public function edit()
+    public function edit(Request $request)
     {
-        return view('profil.edit', ['pengguna' => auth()->user()]);
+        return view('profil.edit', [
+            'pengguna' => $request->user(),
+        ]);
     }
 
     public function update(Request $request)
     {
-        $pengguna = $request->user();
+        $user = $request->user();
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($pengguna->id)],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
             'nomor_hp' => ['nullable', 'string', 'max:20'],
-        ], $this->pesan(), $this->atribut());
+        ]);
 
-        $pengguna->update($data);
+        $user->update($data);
 
-        return redirect()->route('profil.edit')->with('sukses', 'Profil berhasil diperbarui.');
+        return back()->with('success', 'Profil berhasil diperbarui.');
     }
 
     public function password(Request $request)
     {
-        $request->validateWithBag('password', [
-            'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
-        ], $this->pesan(), $this->atribut() + ['current_password' => 'Password saat ini']);
+        $data = $request->validate([
+            'password_lama' => ['required', 'string'],
+            'password_baru' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
 
-        $request->user()->update(['password' => $request->password]);
+        $user = $request->user();
 
-        return redirect()->route('profil.edit')->with('sukses', 'Password berhasil diganti.');
+        if (! Hash::check($data['password_lama'], $user->password)) {
+            return back()->withErrors([
+                'password_lama' => 'Password lama tidak sesuai.',
+            ]);
+        }
+
+        $user->update([
+            'password' => Hash::make($data['password_baru']),
+        ]);
+
+        return back()->with('success', 'Password berhasil diubah.');
+    }
+
+    public function photo(Request $request)
+    {
+        $request->validate([
+            'foto_profil' => [
+                'required',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:2048',
+            ],
+        ]);
+
+        $user = $request->user();
+
+        $path = $request->file('foto_profil')
+            ->store('foto-profil', 'public');
+
+        if ($user->foto_profil) {
+            Storage::disk('public')->delete($user->foto_profil);
+        }
+
+        $user->update([
+            'foto_profil' => $path,
+        ]);
+
+        return back()->with('success', 'Foto profil berhasil diperbarui.');
     }
 }

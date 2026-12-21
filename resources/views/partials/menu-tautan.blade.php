@@ -1,11 +1,11 @@
 
 @php
     $kelasTautan = !empty($mobile)
-        ? 'rounded-xl px-3 py-2.5 hover:bg-brand-50 hover:text-brand-800'
+        ? 'rounded-lg px-3 py-2 hover:bg-brand-50 hover:text-brand-800'
         : 'hover:text-brand-700';
 
     $kelasMasuk = !empty($mobile)
-        ? 'rounded-xl px-3 py-2.5 text-center hover:bg-brand-50'
+        ? 'rounded-lg px-3 py-1.5 text-center hover:bg-brand-50'
         : 'rounded-full px-4 py-2 hover:bg-brand-50';
 @endphp
 
@@ -28,7 +28,7 @@
     Peta Kos
 </a>
 
-<a href="{{ route('beranda') }}#tentang" class="{{ $kelasTautan }}">Tentang</a>
+
 @auth
     @if (auth()->user()->isPencari())
         <a href="{{ route('favorit.index') }}"
@@ -64,17 +64,17 @@
 
     <form action="{{ route('logout') }}" method="POST" class="{{ !empty($mobile) ? '' : 'inline' }}">
         @csrf
-        <button class="{{ !empty($mobile) ? 'w-full rounded-xl bg-red-50 px-3 py-2.5 text-left text-red-600' : 'rounded-full bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100' }}">
-            Logout
-        </button>
+<button class="{{ !empty($mobile) ? 'w-full rounded-lg bg-red-50 px-3 py-2 text-left text-red-600' : 'rounded-full bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100' }}">
+    Logout
+</button>
     </form>
 @else
     <a href="{{ route('login') }}" class="{{ $kelasMasuk }}">
         Masuk
     </a>
 
-    <a href="{{ route('register') }}"
-       class="{{ !empty($mobile) ? 'rounded-xl bg-brand-700 px-3 py-2.5 text-center text-white' : 'rounded-full bg-brand-700 px-4 py-2 text-white hover:bg-brand-800' }}">
-        Daftar
-    </a>
+<a href="{{ route('register') }}"
+   class="{{ !empty($mobile) ? 'rounded-lg bg-brand-700 px-3 py-2 text-center text-white' : 'rounded-full bg-brand-700 px-4 py-2 text-white hover:bg-brand-800' }}">
+    Daftar
+</a>
 @endauth
