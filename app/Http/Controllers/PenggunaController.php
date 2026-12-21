@@ -87,148 +87,177 @@ class PenggunaController extends Controller
         ]);
     }
 
-    public function store(Request $request)
-    {
-        $kelolaAdmin = $this->halamanKelolaAdmin($request);
+    
+public function store(Request $request)
+{
+    $kelolaAdmin = $this->halamanKelolaAdmin($request);
 
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in(
-                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
-            )],
-            'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
-        ], $this->pesan(), $this->atribut());
+    $data = $request->validate([
+        'name' => ['required', 'string', 'max:255'],
+        'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+        'nomor_hp' => ['nullable', 'string', 'max:20'],
+        'role' => ['required', Rule::in(
+            $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
+        )],
+        'admin_type' => [
+            $kelolaAdmin ? 'required' : 'nullable',
+            Rule::in(['admin1', 'admin2']),
+        ],
+        'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
+        'password' => ['required', 'string', 'min:6', 'confirmed'],
+    ], $this->pesan(), $this->atribut());
 
-        if ($kelolaAdmin) {
-            $data['role'] = 'admin';
-        }
-
-        User::create($data);
-
-        return $this->redirectDaftar($kelolaAdmin)
-            ->with('sukses', 'Pengguna berhasil ditambahkan.');
+    if ($kelolaAdmin) {
+        $data['role'] = 'admin';
+    } else {
+        unset($data['admin_type']);
     }
 
-    public function edit(Request $request, string $pengguna)
-    {
-        $kelolaAdmin = $this->halamanKelolaAdmin($request);
-        $pengguna = User::findOrFail($pengguna);
+    User::create($data);
 
-        abort_if($pengguna->role === 'super_admin', 403);
+    return $this->redirectDaftar($kelolaAdmin)
+        ->with('sukses', 'Pengguna berhasil ditambahkan.');
+}
 
-        abort_unless(
-            in_array(
-                $pengguna->role,
-                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
-                true
-            ),
-            403
-        );
+public function edit(Request $request, string $pengguna)
+{
+    $kelolaAdmin = $this->halamanKelolaAdmin($request);
+    $pengguna = User::findOrFail($pengguna);
 
-        return view('admin.pengguna.edit', [
-            'pengguna' => $pengguna,
-            'roleOptions' => $kelolaAdmin
-                ? ['admin' => 'Admin']
-                : $this->roleOptions(),
-            'kelolaAdmin' => $kelolaAdmin,
+    abort_if($pengguna->role === 'super_admin', 403);
+
+    abort_unless(
+        in_array(
+            $pengguna->role,
+            $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+            true
+        ),
+        403
+    );
+
+    return view('admin.pengguna.edit', [
+        'pengguna' => $pengguna,
+        'roleOptions' => $kelolaAdmin
+            ? ['admin' => 'Admin']
+            : $this->roleOptions(),
+        'kelolaAdmin' => $kelolaAdmin,
+    ]);
+}
+    
+public function update(Request $request, string $pengguna)
+{
+    $kelolaAdmin = $this->halamanKelolaAdmin($request);
+    $pengguna = User::findOrFail($pengguna);
+
+    abort_if($pengguna->role === 'super_admin', 403);
+
+    abort_unless(
+        in_array(
+            $pengguna->role,
+            $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+            true
+        ),
+        403
+    );
+
+    $data = $request->validate([
+        'name' => ['required', 'string', 'max:255'],
+        'email' => [
+            'required',
+            'email',
+            Rule::unique('users', 'email')->ignore($pengguna->id),
+        ],
+        'nomor_hp' => ['nullable', 'string', 'max:20'],
+        'role' => ['required', Rule::in(
+            $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
+        )],
+        'admin_type' => [
+            $kelolaAdmin ? 'required' : 'nullable',
+            Rule::in(['admin1', 'admin2']),
+        ],
+        'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
+        'password' => ['nullable', 'string', 'min:6', 'confirmed'],
+    ], $this->pesan(), $this->atribut());
+
+    if ($kelolaAdmin) {
+        $data['role'] = 'admin';
+    } else {
+        unset($data['admin_type']);
+    }
+
+    if (
+        $pengguna->role === 'pemilik'
+        && $data['role'] !== 'pemilik'
+        && $pengguna->kos()->exists()
+    ) {
+        return back()->withInput()->withErrors([
+            'role' => 'Pemilik ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu.',
         ]);
     }
 
-    public function update(Request $request, string $pengguna)
-    {
-        $kelolaAdmin = $this->halamanKelolaAdmin($request);
-        $pengguna = User::findOrFail($pengguna);
-
-        abort_if($pengguna->role === 'super_admin', 403);
-
-        abort_unless(
-            in_array(
-                $pengguna->role,
-                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
-                true
-            ),
-            403
-        );
-
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => [
-                'required',
-                'email',
-                Rule::unique('users', 'email')->ignore($pengguna->id),
-            ],
-            'nomor_hp' => ['nullable', 'string', 'max:20'],
-            'role' => ['required', Rule::in(
-                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan()
-            )],
-            'status_akun' => ['required', Rule::in(['aktif', 'nonaktif'])],
-            'password' => ['nullable', 'string', 'min:6', 'confirmed'],
-        ], $this->pesan(), $this->atribut());
-
-        if ($kelolaAdmin) {
-            $data['role'] = 'admin';
-        }
-
-        if (
-            $pengguna->role === 'pemilik'
-            && $data['role'] !== 'pemilik'
-            && $pengguna->kos()->exists()
-        ) {
-            return back()->withInput()->withErrors([
-                'role' => 'Pemilik ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu.',
-            ]);
-        }
-
-        if (empty($data['password'])) {
-            unset($data['password']);
-        }
-
-        $pengguna->update($data);
-
-        return $this->redirectDaftar($kelolaAdmin)
-            ->with('sukses', 'Data pengguna berhasil diperbarui.');
+    if (empty($data['password'])) {
+        unset($data['password']);
     }
 
-    public function destroy(Request $request, string $pengguna)
-    {
-        $kelolaAdmin = $this->halamanKelolaAdmin($request);
-        $pengguna = User::findOrFail($pengguna);
+    $pengguna->update($data);
 
-        abort_if($pengguna->role === 'super_admin', 403);
+    return $this->redirectDaftar($kelolaAdmin)
+        ->with('sukses', 'Data pengguna berhasil diperbarui.');
+}
 
-        abort_unless(
-            in_array(
-                $pengguna->role,
-                $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
-                true
-            ),
-            403
+
+public function destroy(Request $request, string $pengguna)
+{
+    $kelolaAdmin = $this->halamanKelolaAdmin($request);
+    $pengguna = User::findOrFail($pengguna);
+
+    abort_if($pengguna->role === 'super_admin', 403);
+
+    abort_unless(
+        in_array(
+            $pengguna->role,
+            $kelolaAdmin ? ['admin'] : $this->roleDiizinkan(),
+            true
+        ),
+        403
+    );
+
+    if ($pengguna->id === auth()->id()) {
+        return back()->with(
+            'galat',
+            'Anda tidak bisa menghapus akun sendiri.'
         );
-
-        if ($pengguna->id === auth()->id()) {
-            return back()->with('galat', 'Anda tidak bisa menghapus akun sendiri.');
-        }
-
-        if (Kos::withTrashed()->where('id_pemilik', $pengguna->id)->exists()) {
-            return back()->with(
-                'galat',
-                'Pengguna ini masih memiliki kos. Hapus atau pindahkan kosnya terlebih dahulu, atau nonaktifkan akunnya.'
-            );
-        }
-
-        try {
-            $pengguna->delete();
-        } catch (QueryException) {
-            return back()->with(
-                'galat',
-                'Pengguna ini masih memiliki data terkait (misalnya booking). Nonaktifkan akunnya saja.'
-            );
-        }
-
-        return $this->redirectDaftar($kelolaAdmin)
-            ->with('sukses', 'Pengguna berhasil dihapus.');
     }
+
+    // Jangan hapus pencari yang masih memiliki riwayat booking.
+if (\Illuminate\Support\Facades\DB::table('bookings')
+    ->where('id_pencari', $pengguna->id)
+    ->exists()) {
+    return back()->with(
+        'galat',
+        'Akun ini masih memiliki riwayat booking. Nonaktifkan akun saja agar riwayat transaksi tetap tersimpan.'
+    );
+}
+
+    // Periksa semua kos, termasuk yang sudah soft delete.
+    if (Kos::withTrashed()->where('id_pemilik', $pengguna->id)->exists()) {
+        return back()->with(
+            'galat',
+            'Akun ini masih memiliki data kos. Nonaktifkan akun atau pindahkan data kos terlebih dahulu.'
+        );
+    }
+
+    try {
+        $pengguna->delete();
+    } catch (QueryException) {
+        return back()->with(
+            'galat',
+            'Akun ini masih memiliki data terkait. Nonaktifkan akun saja agar riwayat data tetap tersimpan.'
+        );
+    }
+
+    return $this->redirectDaftar($kelolaAdmin)
+        ->with('sukses', 'Pengguna berhasil dihapus.');
+}
+
 }

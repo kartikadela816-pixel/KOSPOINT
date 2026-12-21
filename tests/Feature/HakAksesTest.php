@@ -168,10 +168,11 @@ class HakAksesTest extends TestCase
         }
     }
 
-    public function test_label_role_super_admin_tampil_rapi_di_daftar_pengguna(): void
-    {
-        $this->actingAs($this->buatUser('super_admin'))->get(route('admin.pengguna.index'))
-            ->assertSee('>super admin</span>', false)
-            ->assertDontSee('>super_admin</span>', false);
-    }
+public function test_label_role_super_admin_tampil_rapi_di_daftar_pengguna(): void
+{
+    $this->actingAs($this->buatUser('super_admin'))->get(route('admin.pengguna.index'))
+        ->assertSee('Super Admin')
+        ->assertDontSee('super_admin</span>', false);
+}
+
 }

@@ -1,3 +1,4 @@
+
 <?php
 
 return [
@@ -8,9 +9,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | This file is for storing the credentials for third party services such
-    | as Resend, Postmark, AWS, and more. This file provides the de facto
-    | location for this type of information, allowing packages to have
-    | a conventional file to locate the various service credentials.
+    | as Resend, Postmark, AWS, and more. Laravel menggunakan file ini untuk
+    | menyimpan konfigurasi layanan eksternal.
     |
     */
 
@@ -33,6 +33,20 @@ return [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Express API KosPoint
+    |--------------------------------------------------------------------------
+    |
+    | Konfigurasi untuk menghubungkan Laravel dengan backend Express API.
+    |
+    */
+
+    'express_api' => [
+        'base_url' => env('EXPRESS_API_BASE_URL', 'http://localhost:3000'),
+        'timeout' => (int) env('EXPRESS_API_TIMEOUT', 15),
     ],
 
 ];

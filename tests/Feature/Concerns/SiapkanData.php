@@ -12,12 +12,13 @@ use App\Models\User;
 trait SiapkanData
 {
     protected function buatUser(string $role, array $data = []): User
-    {
-        return User::factory()->create($data + [
-            'role' => $role,
-            'status_akun' => 'aktif',
-        ]);
-    }
+{
+    return User::factory()->create($data + [
+        'role' => $role,
+        'admin_type' => $role === 'admin' ? 'admin1' : null,
+        'status_akun' => 'aktif',
+    ]);
+}
 
     protected function buatKos(User $pemilik, array $data = []): Kos
     {

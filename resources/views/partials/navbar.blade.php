@@ -14,7 +14,7 @@
     </div>
 
     <nav id="menu-mobile" class="hidden border-t border-slate-200/70 bg-white px-4 py-3 md:hidden" aria-label="Menu mobile">
-        <div class="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+<div class="flex flex-col gap-0.5 text-sm font-semibold text-slate-700">
             @include('partials.menu-tautan', ['mobile' => true])
         </div>
     </nav>

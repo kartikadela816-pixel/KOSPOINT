@@ -47,7 +47,14 @@
                 </div>
             </div>
 
-            <button class="kp-tombol w-full">Masuk</button>
+            <div class="flex justify-end">
+                <a href="{{ route('password.request') }}"
+                   class="text-sm font-semibold text-brand-700 hover:underline">
+                    Lupa Password?
+                </a>
+            </div>
+
+            <button type="submit" class="kp-tombol w-full">Masuk</button>
         </form>
 
         <p class="mt-5 text-center text-sm text-slate-600">

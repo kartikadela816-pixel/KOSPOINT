@@ -7,12 +7,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("
-            ALTER TABLE rentals
-            MODIFY status_perpanjangan
-            ENUM('tidak_ada', 'diajukan', 'disetujui', 'ditolak', 'selesai')
-            NOT NULL DEFAULT 'tidak_ada'
-        ");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE rentals
+                MODIFY status_perpanjangan
+                ENUM('tidak_ada', 'diajukan', 'disetujui', 'ditolak', 'selesai')
+                NOT NULL DEFAULT 'tidak_ada'
+            ");
+        }
     }
 
     public function down(): void
@@ -21,11 +23,13 @@ return new class extends Migration
             ->where('status_perpanjangan', 'selesai')
             ->update(['status_perpanjangan' => 'disetujui']);
 
-        DB::statement("
-            ALTER TABLE rentals
-            MODIFY status_perpanjangan
-            ENUM('tidak_ada', 'diajukan', 'disetujui', 'ditolak')
-            NOT NULL DEFAULT 'tidak_ada'
-        ");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE rentals
+                MODIFY status_perpanjangan
+                ENUM('tidak_ada', 'diajukan', 'disetujui', 'ditolak')
+                NOT NULL DEFAULT 'tidak_ada'
+            ");
+        }
     }
 };

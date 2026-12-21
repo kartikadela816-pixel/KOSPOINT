@@ -11,7 +11,6 @@ use App\Models\KamarKos;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
@@ -22,7 +21,6 @@ class PaymentController extends Controller
     // RIWAYAT PEMBAYARAN
     // =========================================================
 
-    // Riwayat pembayaran milik pencari.
     public function index()
     {
         $payments = Payment::with([
@@ -40,7 +38,14 @@ class PaymentController extends Controller
     // Admin memantau seluruh pembayaran.
     public function adminIndex()
     {
-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
+        abort_unless(
+            Auth::user()->role === 'super_admin' ||
+            (
+                Auth::user()->role === 'admin' &&
+                Auth::user()->admin_type === 'admin2'
+            ),
+            403
+        );
 
         $payments = Payment::with([
             'rental.kamar.kos',
@@ -87,7 +92,6 @@ class PaymentController extends Controller
     // PEMBAYARAN SEWA BULANAN
     // =========================================================
 
-    // Membuat daftar tagihan yang sudah jatuh tempo.
     public function create()
     {
         $rentals = Rental::where('id_pencari', Auth::id())
@@ -139,7 +143,6 @@ class PaymentController extends Controller
         ));
     }
 
-    // Menyimpan pembayaran sewa bulanan.
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -165,7 +168,6 @@ class PaymentController extends Controller
         $tanggalSelesai = Carbon::parse($rental->tanggal_selesai)->startOfDay();
         $tanggalDipilih = Carbon::parse($validated['bulan_pembayaran'])->startOfDay();
 
-        // Memastikan tanggal yang dipilih benar-benar tanggal jatuh tempo.
         $bulanKe = 0;
         $tanggalValid = false;
 
@@ -234,7 +236,6 @@ class PaymentController extends Controller
             'gateway_paid_at' => null,
         ];
 
-        // QRIS Sandbox hanya simulasi, bukan transaksi QRIS sungguhan.
         if ($validated['metode_bayar'] === 'QRIS') {
             $reference = 'QRIS-SBX-' . Str::upper(Str::random(12));
 
@@ -269,7 +270,6 @@ class PaymentController extends Controller
     // PEMBAYARAN BOOKING
     // =========================================================
 
-    // Menampilkan formulir pembayaran booking.
     public function createBooking(Booking $booking)
     {
         abort_unless((int) $booking->id_pencari === (int) Auth::id(), 403);
@@ -299,7 +299,6 @@ class PaymentController extends Controller
         ));
     }
 
-    // Menyimpan pembayaran booking.
     public function storeBooking(Request $request, Booking $booking)
     {
         abort_unless((int) $booking->id_pencari === (int) Auth::id(), 403);
@@ -399,7 +398,6 @@ class PaymentController extends Controller
     // AKTIVASI SEWA SETELAH PEMBAYARAN BOOKING
     // =========================================================
 
-    // Membuat rental otomatis setelah pembayaran booking berhasil.
     private function activateBookingRental(Payment $payment): void
     {
         if (
@@ -413,7 +411,6 @@ class PaymentController extends Controller
             ->lockForUpdate()
             ->firstOrFail();
 
-        // Mencegah rental dibuat dua kali.
         if ($booking->rental()->exists()) {
             return;
         }
@@ -472,12 +469,10 @@ class PaymentController extends Controller
             ->lockForUpdate()
             ->firstOrFail();
 
-        // Mencegah tanggal sewa diperpanjang dua kali.
         if ($extension->status_perpanjangan === 'selesai') {
             return;
         }
 
-        // Pembayaran hanya boleh menyelesaikan perpanjangan yang disetujui.
         if ($extension->status_perpanjangan !== 'disetujui') {
             throw ValidationException::withMessages([
                 'status' => 'Perpanjangan belum disetujui pemilik.',
@@ -511,7 +506,6 @@ class PaymentController extends Controller
     // OTORISASI PEMERIKSAAN PEMBAYARAN
     // =========================================================
 
-    // Memastikan hanya pemilik terkait atau Super Admin yang dapat memproses.
     private function authorizePaymentReview(Payment $payment): void
     {
         $user = Auth::user();
@@ -543,7 +537,6 @@ class PaymentController extends Controller
     // KONFIRMASI QRIS SANDBOX
     // =========================================================
 
-    // Konfirmasi pembayaran QRIS Sandbox oleh pencari.
     public function confirmSandbox($id)
     {
         $result = DB::transaction(function () use ($id) {
@@ -646,10 +639,7 @@ class PaymentController extends Controller
                 'catatan' => null,
             ]);
 
-            // Aktivasi booking jika pembayaran merupakan pembayaran booking.
             $this->activateBookingRental($payment);
-
-            // Perbarui tanggal selesai sewa jika pembayaran merupakan perpanjangan.
             $this->completeRentalExtension($payment);
 
             Notification::create([
@@ -710,7 +700,6 @@ class PaymentController extends Controller
             ->with('success', 'Pembayaran berhasil ditolak.');
     }
 
-    // Kembali ke halaman sebelumnya setelah pemilik/admin memproses pembayaran.
     private function reviewRedirect()
     {
         return redirect()->back();
@@ -720,7 +709,6 @@ class PaymentController extends Controller
     // PEMBAYARAN PERPANJANGAN SEWA
     // =========================================================
 
-    // Menampilkan halaman pembayaran perpanjangan.
     public function createExtension($rentalId, $extensionId)
     {
         $extension = RentalExtension::with('rental.kamar.kos')
@@ -758,7 +746,6 @@ class PaymentController extends Controller
         ));
     }
 
-    // Menyimpan pembayaran perpanjangan sewa.
     public function storeExtension(Request $request, $rentalId, $extensionId)
     {
         $extension = RentalExtension::with('rental.kamar')
@@ -802,31 +789,29 @@ class PaymentController extends Controller
 
         $jumlah = $rental->kamar->harga_per_bulan * $bulan;
 
+        $existing = Payment::where('id_rental_extension', $extension->id)
+            ->whereIn('status_pembayaran', ['menunggu', 'berhasil'])
+            ->latest('id')
+            ->first();
 
-$existing = Payment::where('id_rental_extension', $extension->id)
-    ->whereIn('status_pembayaran', ['menunggu', 'berhasil'])
-    ->latest('id')
-    ->first();
+        if ($existing) {
+            if ($existing->status_pembayaran === 'berhasil') {
+                return redirect()
+                    ->route('payments.index')
+                    ->with('success', 'Pembayaran perpanjangan sudah berhasil.');
+            }
 
-if ($existing) {
-    if ($existing->status_pembayaran === 'berhasil') {
-        return redirect()
-            ->route('payments.index')
-            ->with('success', 'Pembayaran perpanjangan sudah berhasil.');
-    }
+            $qrisKedaluwarsa =
+                $existing->gateway_provider === 'fake_qris_sandbox'
+                && $existing->gateway_expires_at
+                && $existing->gateway_expires_at->isPast();
 
-    $qrisKedaluwarsa =
-        $existing->gateway_provider === 'fake_qris_sandbox'
-        && $existing->gateway_expires_at
-        && $existing->gateway_expires_at->isPast();
-
-    if (!$qrisKedaluwarsa) {
-        return redirect()
-            ->route('payments.index')
-            ->with('success', 'Pembayaran perpanjangan masih menunggu proses.');
-    }
-}
-
+            if (!$qrisKedaluwarsa) {
+                return redirect()
+                    ->route('payments.index')
+                    ->with('success', 'Pembayaran perpanjangan masih menunggu proses.');
+            }
+        }
 
         $bukti = null;
 
@@ -854,7 +839,6 @@ if ($existing) {
             'gateway_paid_at' => null,
         ];
 
-        // Membuat transaksi QRIS Sandbox jika dipilih.
         if ($validated['metode_pembayaran'] === 'qris') {
             $reference = 'QRIS-SBX-' . Str::upper(Str::random(12));
 
@@ -868,10 +852,10 @@ if ($existing) {
         }
 
         if ($existing) {
-    $existing->update($data);
-} else {
-    Payment::create($data);
-}
+            $existing->update($data);
+        } else {
+            Payment::create($data);
+        }
 
         return redirect()
             ->route('payments.index')

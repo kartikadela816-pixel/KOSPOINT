@@ -58,23 +58,25 @@ class KelolaKamarTest extends TestCase
     }
 
     public function test_pemilik_mengubah_harga_dan_status_kamar(): void
-    {
-        $pemilik = $this->buatUser('pemilik');
-        $kos = $this->buatKos($pemilik);
-        $kamar = $this->buatKamar($kos);
+{
+    $pemilik = $this->buatUser('pemilik');
+    $kos = $this->buatKos($pemilik);
+    $kamar = $this->buatKamar($kos);
 
-        $this->actingAs($pemilik)->put(route('pemilik.kamar.update', $kamar->id), $this->dataKamar([
+    $this->actingAs($pemilik)
+        ->put(route('pemilik.kamar.update', $kamar->id), $this->dataKamar([
             'nomor_kamar' => '101',
             'harga_per_bulan' => 1750000,
             'status_kamar' => 'terisi',
-        ]))->assertRedirect(route('pemilik.kos.show', $kos->id));
+        ]))
+        ->assertRedirect(route('pemilik.kamar.index'));
 
-        $this->assertDatabaseHas('kamar_kos', [
-            'id' => $kamar->id,
-            'harga_per_bulan' => 1750000,
-            'status_kamar' => 'terisi',
-        ]);
-    }
+    $this->assertDatabaseHas('kamar_kos', [
+        'id' => $kamar->id,
+        'harga_per_bulan' => 1750000,
+        'status_kamar' => 'terisi',
+    ]);
+}
 
     public function test_nomor_kamar_tidak_boleh_sama_dalam_satu_kos_tetapi_boleh_di_kos_lain(): void
     {
