@@ -82,11 +82,30 @@
                 <p class="text-red-700 bg-red-50 p-3 rounded mb-4">
                     Pengajuan sebelumnya ditolak. Kamu dapat mengajukan kembali.
                 </p>
-            @elseif($rental->status_perpanjangan === 'disetujui')
-                <p class="text-emerald-700 bg-emerald-50 p-3 rounded mb-4">
-                    Perpanjangan sebelumnya telah disetujui.
-                </p>
-            @endif
+           @elseif($rental->status_perpanjangan === 'disetujui')
+    <p class="text-emerald-700 bg-emerald-50 p-3 rounded mb-4">
+        Perpanjangan telah disetujui pemilik. Silakan lanjutkan pembayaran.
+    </p>
+
+    @php
+        $extensionDisetujui = $rental->extensions
+            ->where('status_perpanjangan', 'disetujui')
+            ->sortByDesc('id')
+            ->first();
+    @endphp
+
+    @if($extensionDisetujui)
+        <a href="{{ route('rental.extension.payment.create', [
+            $rental->id,
+            $extensionDisetujui->id
+        ]) }}"
+           class="inline-block bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded-lg mb-4">
+            Bayar Perpanjangan
+        </a>
+    @endif
+@endif
+
+@if($rental->status_perpanjangan !== 'disetujui')
 
             <form action="{{ route('rental.perpanjangan.ajukan', $rental->id) }}"
                   method="POST" class="space-y-4">
@@ -111,6 +130,7 @@
                     Ajukan Perpanjangan
                 </button>
             </form>
+ @endif
         @endif
     </div>
 @endif

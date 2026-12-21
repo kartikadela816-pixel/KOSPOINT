@@ -1,182 +1,159 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kelola Laporan - KosPoint</title>
-    <style>
-        * { box-sizing: border-box; }
+@extends('layouts.dashboard')
 
-        body {
-            font-family: Arial, sans-serif;
-            background: #f0fdf4;
-            color: #1f2937;
-            padding: 25px;
-        }
+@section('title', 'Kelola Laporan')
 
-        .container { max-width: 1200px; margin: auto; }
-        h2 { color: #166534; }
+@section('content')
+<div class="space-y-6">
 
-        .table-wrapper {
-            background: white;
-            border-radius: 10px;
-            padding: 18px;
-            overflow-x: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            min-width: 1000px;
-        }
-
-        th, td {
-            padding: 12px;
-            border-bottom: 1px solid #e5e7eb;
-            text-align: left;
-            vertical-align: top;
-        }
-
-        th { background: #dcfce7; color: #166534; }
-
-        select, textarea {
-            width: 100%;
-            padding: 9px;
-            border: 1px solid #d1d5db;
-            border-radius: 6px;
-            margin-bottom: 8px;
-            font: inherit;
-        }
-
-        textarea { min-height: 75px; resize: vertical; }
-
-        button {
-            padding: 9px 13px;
-            border: 0;
-            border-radius: 6px;
-            background: #15803d;
-            color: white;
-            cursor: pointer;
-        }
-
-        .pesan {
-            background: #dcfce7;
-            color: #166534;
-            padding: 12px;
-            border-radius: 7px;
-            margin-bottom: 15px;
-        }
-
-        .error { color: #991b1b; }
-        .kosong { text-align: center; padding: 25px; }
-
-        .status {
-            display: inline-block;
-            padding: 6px 10px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .menunggu { background: #fef3c7; color: #92400e; }
-        .diproses { background: #dbeafe; color: #1e40af; }
-        .selesai { background: #dcfce7; color: #166534; }
-        .ditolak { background: #fee2e2; color: #991b1b; }
-
-        .form-update { min-width: 200px; }
-    </style>
-</head>
-<body>
-<div class="container">
-
-    <h2>Kelola Laporan Pengguna</h2>
-    <p>Daftar laporan yang dikirim oleh pencari kos.</p>
-
-    @if (session('success'))
-        <div class="pesan">{{ session('success') }}</div>
-    @endif
-
-    @if ($errors->any())
-        <div class="pesan error">
-            @foreach ($errors->all() as $error)
-                <p>{{ $error }}</p>
-            @endforeach
-        </div>
-    @endif
-
-    <div class="table-wrapper">
-        @if ($reports->isEmpty())
-            <div class="kosong">Belum ada laporan pengguna.</div>
-        @else
-            <table>
-                <thead>
-                    <tr>
-                        <th>No.</th>
-                        <th>Pelapor</th>
-                        <th>Kos</th>
-                        <th>Jenis Laporan</th>
-                        <th>Keterangan</th>
-                        <th>Status</th>
-                        <th>Catatan Admin</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($reports as $report)
-                        <tr>
-                            <td>{{ $loop->iteration }}</td>
-                            <td>
-                                {{ $report->pelapor->name ?? '-' }}<br>
-                                {{ $report->pelapor->email ?? '' }}
-                            </td>
-                            <td>{{ $report->kos->nama_kos ?? '-' }}</td>
-                            <td>{{ $report->jenis_laporan }}</td>
-                            <td>{{ $report->keterangan }}</td>
-                            <td>
-                                <span class="status {{ $report->status_laporan }}">
-                                    {{ ucfirst($report->status_laporan) }}
-                                </span>
-                            </td>
-                            <td>{{ $report->catatan_admin ?? '-' }}</td>
-                            <td>
-                                <form class="form-update"
-                                      action="{{ route('admin.reports.update', $report->id) }}"
-                                      method="POST">
-                                    @csrf
-                                    @method('PATCH')
-
-                                    <select name="status_laporan" required>
-                                        <option value="menunggu"
-                                            {{ $report->status_laporan == 'menunggu' ? 'selected' : '' }}>
-                                            Menunggu
-                                        </option>
-                                        <option value="diproses"
-                                            {{ $report->status_laporan == 'diproses' ? 'selected' : '' }}>
-                                            Diproses
-                                        </option>
-                                        <option value="selesai"
-                                            {{ $report->status_laporan == 'selesai' ? 'selected' : '' }}>
-                                            Selesai
-                                        </option>
-                                        <option value="ditolak"
-                                            {{ $report->status_laporan == 'ditolak' ? 'selected' : '' }}>
-                                            Ditolak
-                                        </option>
-                                    </select>
-
-                                    <textarea name="catatan_admin"
-                                        placeholder="Catatan untuk pelapor...">{{ $report->catatan_admin }}</textarea>
-
-                                    <button type="submit">Simpan Perubahan</button>
-                                </form>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        @endif
+    {{-- JUDUL HALAMAN --}}
+    <div>
+        <h1 class="text-2xl font-bold text-slate-800">
+            Kelola Laporan Pengguna
+        </h1>
+        <p class="mt-1 text-sm text-slate-500">
+            Daftar laporan yang dikirim oleh pencari kos.
+        </p>
     </div>
 
+    {{-- DAFTAR LAPORAN --}}
+    <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="font-semibold text-slate-800">
+                Daftar Laporan
+            </h2>
+            <p class="mt-1 text-sm text-slate-500">
+                Periksa laporan dan berikan tanggapan kepada pelapor.
+            </p>
+        </div>
+
+        @if ($reports->isEmpty())
+            <div class="px-5 py-12 text-center">
+                <p class="font-medium text-slate-600">
+                    Belum ada laporan pengguna.
+                </p>
+            </div>
+        @else
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[1000px] text-left text-sm">
+
+                    <thead class="bg-emerald-50 text-emerald-800">
+                        <tr>
+                            <th class="px-4 py-3 font-semibold">No.</th>
+                            <th class="px-4 py-3 font-semibold">Pelapor</th>
+                            <th class="px-4 py-3 font-semibold">Judul Laporan</th>
+                            <th class="px-4 py-3 font-semibold">Isi Laporan</th>
+                            <th class="px-4 py-3 font-semibold">Status</th>
+                            <th class="px-4 py-3 font-semibold">Tanggapan Admin</th>
+                            <th class="px-4 py-3 font-semibold">Aksi</th>
+                        </tr>
+                    </thead>
+
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach ($reports as $report)
+                            <tr class="align-top hover:bg-slate-50">
+
+                                <td class="px-4 py-4 text-slate-600">
+                                    {{ $loop->iteration }}
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    <p class="font-semibold text-slate-800">
+                                        {{ $report->pelapor->name ?? '-' }}
+                                    </p>
+                                    <p class="mt-1 text-xs text-slate-500">
+                                        {{ $report->pelapor->email ?? '' }}
+                                    </p>
+                                </td>
+
+                                <td class="px-4 py-4 font-medium text-slate-800">
+                                    {{ $report->judul }}
+                                </td>
+
+                                <td class="max-w-xs whitespace-normal px-4 py-4 text-slate-600">
+                                    {{ $report->isi_laporan }}
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    @php
+                                        $statusClass = match ($report->status) {
+                                            'menunggu' => 'bg-amber-100 text-amber-800',
+                                            'diproses' => 'bg-blue-100 text-blue-800',
+                                            'selesai' => 'bg-emerald-100 text-emerald-800',
+                                            'ditolak' => 'bg-red-100 text-red-800',
+                                            default => 'bg-slate-100 text-slate-700',
+                                        };
+                                    @endphp
+
+                                    <span class="inline-block rounded-full px-3 py-1 text-xs font-semibold {{ $statusClass }}">
+                                        {{ ucfirst($report->status) }}
+                                    </span>
+                                </td>
+
+                                <td class="max-w-xs whitespace-normal px-4 py-4 text-slate-600">
+                                    {{ $report->tanggapan ?? '-' }}
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    <form
+                                        class="min-w-[220px] space-y-3"
+                                        action="{{ route('admin.reports.update', $report->id) }}"
+                                        method="POST">
+                                        @csrf
+                                        @method('PATCH')
+
+                                        <div>
+                                            <label class="mb-1 block text-xs font-semibold text-slate-600">
+                                                Ubah Status
+                                            </label>
+
+                                            <select name="status"
+                                                    required
+                                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none">
+                                                <option value="menunggu"
+                                                    {{ $report->status == 'menunggu' ? 'selected' : '' }}>
+                                                    Menunggu
+                                                </option>
+                                                <option value="diproses"
+                                                    {{ $report->status == 'diproses' ? 'selected' : '' }}>
+                                                    Diproses
+                                                </option>
+                                                <option value="selesai"
+                                                    {{ $report->status == 'selesai' ? 'selected' : '' }}>
+                                                    Selesai
+                                                </option>
+                                                <option value="ditolak"
+                                                    {{ $report->status == 'ditolak' ? 'selected' : '' }}>
+                                                    Ditolak
+                                                </option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label class="mb-1 block text-xs font-semibold text-slate-600">
+                                                Tanggapan Admin
+                                            </label>
+
+                                            <textarea name="tanggapan"
+                                                      rows="3"
+                                                      placeholder="Catatan untuk pelapor..."
+                                                      class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none">{{ $report->tanggapan }}</textarea>
+                                        </div>
+
+                                        <button type="submit"
+                                                class="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+                                            Simpan Perubahan
+                                        </button>
+                                    </form>
+                                </td>
+
+                            </tr>
+                        @endforeach
+                    </tbody>
+
+                </table>
+            </div>
+        @endif
+    </div>
 </div>
-</body>
-</html>
+@endsection

@@ -86,40 +86,40 @@ class BookingController extends Controller
         return view('booking.masuk', compact('bookings'));
     }
 
-    public function terima(Request $request, Booking $booking)
-    {
-        $this->pastikanMilikPemilik($booking);
+
+public function terima(Request $request, Booking $booking)
+{
+    $this->pastikanMilikPemilik($booking);
+
+    $validated = $request->validate([
+        'catatan_pemilik' => 'nullable|string|max:1000',
+    ]);
+
+    DB::transaction(function () use ($validated, $booking) {
+        $booking = Booking::whereKey($booking->id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
         if ($booking->status_booking !== 'menunggu') {
-            return back()->with('error', 'Booking ini sudah diproses.');
+            abort(422, 'Booking ini sudah diproses.');
         }
 
-        DB::transaction(function () use ($request, $booking) {
-            $kamar = KamarKos::findOrFail($booking->id_kamar);
-            $mulai = $booking->tanggal_masuk_rencana;
+        $booking->update([
+            'status_booking' => 'diterima',
+            'catatan_pemilik' => $validated['catatan_pemilik'] ?? null,
+            'tanggal_ditanggapi' => now(),
+        ]);
 
-            $booking->update([
-                'status_booking' => 'diterima',
-                'catatan_pemilik' => $request->input('catatan_pemilik'),
-                'tanggal_ditanggapi' => now(),
-            ]);
+        // Rental belum dibuat.
+        // Rental dibuat setelah pembayaran booking berhasil.
+        // Kamar tetap berstatus dipesan.
+    });
 
-            Rental::create([
-                'id_booking' => $booking->id,
-                'id_pencari' => $booking->id_pencari,
-                'id_kamar' => $booking->id_kamar,
-                'tanggal_mulai' => $mulai,
-                'tanggal_selesai' => $mulai->copy()->addMonths($booking->lama_sewa_bulan),
-                'harga_per_bulan' => $kamar->harga_per_bulan,
-                'uang_jaminan' => $kamar->uang_jaminan,
-                'status_sewa' => 'aktif',
-            ]);
-
-            $kamar->forceFill(['status_kamar' => 'terisi'])->save();
-        });
-
-        return back()->with('success', 'Booking diterima dan data sewa dibuat.');
-    }
+    return back()->with(
+        'success',
+        'Booking diterima. Pencari dapat melanjutkan pembayaran booking.'
+    );
+}
 
     public function tolak(Request $request, Booking $booking)
     {
