@@ -12,13 +12,8 @@ class BookingSewaSeeder extends Seeder
     {
         $now = now();
 
-        // ===== Akun =====
+        // ===== Akun Pencari Contoh =====
         $akun = [
-            [
-                'name' => 'Pemilik Contoh',
-                'email' => 'pemilik.contoh@kospoint.test',
-                'role' => 'pemilik',
-            ],
             [
                 'name' => 'Pencari Contoh',
                 'email' => 'pencari.contoh@kospoint.test',
@@ -44,10 +39,6 @@ class BookingSewaSeeder extends Seeder
             ]);
         }
 
-        $idPemilik = DB::table('users')
-            ->where('email', 'pemilik.contoh@kospoint.test')
-            ->value('id');
-
         $idPencari = DB::table('users')
             ->where('email', 'pencari.contoh@kospoint.test')
             ->value('id');
@@ -56,70 +47,36 @@ class BookingSewaSeeder extends Seeder
             ->where('email', 'pencari2.contoh@kospoint.test')
             ->value('id');
 
-        if (!$idPemilik || !$idPencari || !$idPencari2) {
-            throw new \RuntimeException('Akun contoh tidak berhasil ditemukan.');
+        if (!$idPencari || !$idPencari2) {
+            throw new \RuntimeException('Akun pencari contoh tidak berhasil ditemukan.');
         }
 
-        // ===== Kos =====
-$idKos = DB::table('kos')
-    ->where('id_pemilik', $idPemilik)
-    ->where('nama_kos', 'Kos Contoh Booking')
-    ->value('id');
+        // ===== Ambil Data Kamar dari KosSeeder =====
+        // Kamar untuk booking menunggu (Kamar 104 - Kos Putri Melati)
+        $kamar104 = DB::table('kamar_kos')
+            ->join('kos', 'kamar_kos.id_kos', '=', 'kos.id')
+            ->where('kos.nama_kos', 'Kos Putri Melati')
+            ->where('kamar_kos.nomor_kamar', '104')
+            ->select('kamar_kos.*')
+            ->first();
 
-if (!$idKos) {
-    $idKos = DB::table('kos')->insertGetId([
-        'id_pemilik' => $idPemilik,
-        'nama_kos' => 'Kos Contoh Booking',
-        'jenis_kos' => 'campur',
-        'alamat' => 'Jl. Contoh No. 1, Jember',
-        'deskripsi' => 'Data contoh untuk tes modul booking dan sewa.',
-        'status_kos' => 'aktif',
-        'created_at' => $now,
-        'updated_at' => $now,
-    ]);
-}
-        $idKos = DB::table('kos')
-            ->where('id_pemilik', $idPemilik)
-            ->where('nama_kos', 'Kos Contoh Booking')
-            ->value('id');
+        // Kamar untuk sewa aktif (Kamar 01 - Kos Putra Gandrung)
+        $kamar01 = DB::table('kamar_kos')
+            ->join('kos', 'kamar_kos.id_kos', '=', 'kos.id')
+            ->where('kos.nama_kos', 'Kos Putra Gandrung')
+            ->where('kamar_kos.nomor_kamar', '01')
+            ->select('kamar_kos.*')
+            ->first();
 
-        // ===== Kamar =====
-        $kamar = [
-            ['K-101', 'tersedia'],
-            ['K-102', 'tersedia'],
-            ['K-103', 'tersedia'],
-            ['K-104', 'terisi'],
-        ];
-
-        foreach ($kamar as [$nomor, $status]) {
-            DB::table('kamar_kos')->insertOrIgnore([
-                'id_kos' => $idKos,
-                'nomor_kamar' => $nomor,
-                'nama_kamar' => 'Kamar ' . $nomor,
-                'harga_per_bulan' => 800000,
-                'uang_jaminan' => 200000,
-                'jenis_kamar_mandi' => 'dalam',
-                'status_kamar' => $status,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+        if (!$kamar104 || !$kamar01) {
+            throw new \RuntimeException('Data kamar dari KosSeeder tidak ditemukan. Pastikan KosSeeder sudah dijalankan.');
         }
 
-        $k101 = DB::table('kamar_kos')
-            ->where('id_kos', $idKos)
-            ->where('nomor_kamar', 'K-101')
-            ->value('id');
-
-        $k104 = DB::table('kamar_kos')
-            ->where('id_kos', $idKos)
-            ->where('nomor_kamar', 'K-104')
-            ->value('id');
-
-        // ===== Booking menunggu (K-101) =====
-        if (!DB::table('bookings')->where('id_kamar', $k101)->exists()) {
+        // ===== Booking menunggu (Kamar 104 - Kos Putri Melati) =====
+        if (!DB::table('bookings')->where('id_kamar', $kamar104->id)->exists()) {
             DB::table('bookings')->insert([
                 'id_pencari' => $idPencari,
-                'id_kamar' => $k101,
+                'id_kamar' => $kamar104->id,
                 'tanggal_booking' => $now,
                 'tanggal_masuk_rencana' => $now->copy()->addDays(7)->toDateString(),
                 'lama_sewa_bulan' => 6,
@@ -130,17 +87,17 @@ if (!$idKos) {
             ]);
 
             DB::table('kamar_kos')
-                ->where('id', $k101)
+                ->where('id', $kamar104->id)
                 ->update(['status_kamar' => 'dipesan']);
         }
 
-        // ===== Booking diterima + sewa aktif (K-104) =====
-        if (!DB::table('bookings')->where('id_kamar', $k104)->exists()) {
+        // ===== Booking diterima + sewa aktif (Kamar 01 - Kos Putra Gandrung) =====
+        if (!DB::table('bookings')->where('id_kamar', $kamar01->id)->exists()) {
             $mulai = $now->copy()->subMonth();
 
             $idBooking = DB::table('bookings')->insertGetId([
                 'id_pencari' => $idPencari2,
-                'id_kamar' => $k104,
+                'id_kamar' => $kamar01->id,
                 'tanggal_booking' => $mulai->copy()->subDays(3),
                 'tanggal_masuk_rencana' => $mulai->toDateString(),
                 'lama_sewa_bulan' => 12,
@@ -154,16 +111,20 @@ if (!$idKos) {
             DB::table('rentals')->insertOrIgnore([
                 'id_booking' => $idBooking,
                 'id_pencari' => $idPencari2,
-                'id_kamar' => $k104,
+                'id_kamar' => $kamar01->id,
                 'tanggal_mulai' => $mulai->toDateString(),
                 'tanggal_selesai' => $mulai->copy()->addMonths(12)->toDateString(),
-                'harga_per_bulan' => 800000,
-                'uang_jaminan' => 200000,
+                'harga_per_bulan' => $kamar01->harga_per_bulan,
+                'uang_jaminan' => $kamar01->uang_jaminan,
                 'status_sewa' => 'aktif',
                 'status_perpanjangan' => 'tidak_ada',
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+
+            DB::table('kamar_kos')
+                ->where('id', $kamar01->id)
+                ->update(['status_kamar' => 'terisi']);
         }
     }
 }

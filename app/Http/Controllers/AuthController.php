@@ -6,6 +6,8 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -22,27 +24,31 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|min:6|confirmed',
+            'email' => 'required|email|max:255|unique:users,email',
             'nomor_hp' => 'required|string|max:20',
+            'password' => 'required|string|min:8|confirmed',
             'role' => 'required|in:pencari,pemilik',
+        ], [
+            'email.unique' => 'Email sudah terdaftar.',
+            'password.confirmed' => 'Konfirmasi password tidak sama.',
+            'password.min' => 'Password minimal 8 karakter.',
         ]);
 
         $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
-            'nomor_hp' => $request->nomor_hp,
-            'role' => $request->role,
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'nomor_hp' => $validated['nomor_hp'],
+            'password' => Hash::make($validated['password']),
+            'role' => $validated['role'],
             'status_akun' => 'aktif',
         ]);
 
         Auth::login($user);
         $request->session()->regenerate();
 
-        return $this->redirectByRole($user);
+        return $this->redirectByRole($user->role);
     }
 
     public function showLogin()
@@ -57,25 +63,25 @@ class AuthController extends Controller
             'password' => 'required',
         ]);
 
-        if (Auth::attempt($credentials)) {
-            // Akun yang dinonaktifkan admin tidak boleh masuk.
-if (Auth::user()->status_akun === 'nonaktif') {
-    Auth::logout();
-
-    $request->session()->invalidate();
-    $request->session()->regenerateToken();
-
-    return redirect()->route('akun.nonaktif');
-}
-
-            $request->session()->regenerate();
-
-            return $this->redirectByRole(Auth::user());
+        if (! Auth::attempt($credentials)) {
+            return back()->withErrors([
+                'email' => 'Email atau password salah.',
+            ])->onlyInput('email');
         }
 
-        return back()->withErrors([
-            'email' => 'Email atau password salah.',
-        ])->onlyInput('email');
+        $request->session()->regenerate();
+
+        $user = Auth::user();
+
+        if ($user->status_akun !== 'aktif') {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('akun.nonaktif');
+        }
+
+        return $this->redirectByRole($user->role);
     }
 
     public function logout(Request $request)
@@ -88,20 +94,66 @@ if (Auth::user()->status_akun === 'nonaktif') {
         return redirect()->route('login');
     }
 
-    private function redirectByRole($user)
+    public function showForgotPassword()
     {
-        if ($user->role === 'super_admin') {
-            return redirect()->route('super_admin.dashboard');
-        }
+        return view('auth.forgot-password');
+    }
 
-        if ($user->role === 'admin') {
-            return redirect()->route('admin.dashboard');
-        }
+    public function sendResetLink(Request $request)
+    {
+        $request->validate([
+            'email' => 'required|email',
+        ]);
 
-        if ($user->role === 'pemilik') {
-            return redirect()->route('pemilik.dashboard');
-        }
+        $status = Password::sendResetLink(
+            $request->only('email')
+        );
 
-        return redirect()->route('beranda');
+        return $status === Password::RESET_LINK_SENT
+            ? back()->with('status', __($status))
+            : back()->withErrors(['email' => __($status)]);
+    }
+
+    public function showResetPassword(Request $request)
+    {
+        return view('auth.reset-password', [
+            'email' => $request->query('email'),
+            'token' => $request->query('token'),
+        ]);
+    }
+
+    public function resetPassword(Request $request)
+    {
+        $validated = $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $status = Password::reset(
+            $validated,
+            function (User $user, string $password) {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                Auth::login($user);
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? redirect()->route('login')->with('status', __($status))
+            : back()->withErrors(['email' => __($status)]);
+    }
+
+    private function redirectByRole(string $role)
+    {
+        return match ($role) {
+            'super_admin' => redirect()->route('super_admin.dashboard'),
+            'admin' => redirect()->route('admin.dashboard'),
+            'pemilik' => redirect()->route('pemilik.dashboard'),
+            default => redirect()->route('beranda'),
+        };
     }
 }

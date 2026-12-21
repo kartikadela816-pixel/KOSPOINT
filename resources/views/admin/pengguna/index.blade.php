@@ -17,7 +17,7 @@
     :judul="$kelolaAdmin ? 'Kelola Admin' : 'Semua Pengguna'"
     :sub="$kelolaAdmin
         ? 'Kelola akun administrator yang bertugas mengelola KOSPOINT.'
-        : 'Kelola akun pemilik kos dan pencari kos.'"
+: 'Kelola akun pemilik kos dan pencari kos. Akun yang masih memiliki data terkait sebaiknya dinonaktifkan, bukan dihapus permanen.'"
 >
     <a href="{{ route('admin.pengguna.create', $kelolaAdmin ? ['role' => 'admin'] : []) }}"
        class="kp-tombol">
@@ -102,7 +102,7 @@
                                 @include('partials.aksi-baris', [
                                     'ubah' => route('admin.pengguna.edit', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
                                     'hapus' => route('admin.pengguna.destroy', array_merge([$u->id], $kelolaAdmin ? ['role' => 'admin'] : [])),
-                                    'konfirmasi' => 'Hapus pengguna '.$u->name.'?',
+'konfirmasi' => 'Hapus permanen akun '.$u->name.'? Data yang masih memiliki relasi tidak dapat dihapus. Jika akun masih memiliki data kos atau transaksi, nonaktifkan akun melalui menu Edit.',
                                 ])
                             </div>
                         </td>

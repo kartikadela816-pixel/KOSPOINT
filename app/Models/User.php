@@ -23,6 +23,7 @@ class User extends Authenticatable
         'password',
         'nomor_hp',
         'role',
+        'admin_type',
         'status_akun',
     ];
 
@@ -48,7 +49,7 @@ class User extends Authenticatable
     }
 
     /**
-     * Daftar kos milik pengguna (untuk role pemilik).
+     * Daftar kos milik pengguna.
      */
     public function kos()
     {
@@ -71,41 +72,26 @@ class User extends Authenticatable
         return $this->hasMany(Notification::class, 'id_user');
     }
 
-    /**
-     * Memeriksa apakah pengguna adalah admin.
-     */
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
     }
 
-    /**
-     * Memeriksa apakah pengguna adalah super admin.
-     */
     public function isSuperAdmin(): bool
     {
         return $this->role === 'super_admin';
     }
 
-    /**
-     * Memeriksa apakah pengguna adalah admin atau super admin.
-     */
     public function isAdminOrSuperAdmin(): bool
     {
         return in_array($this->role, ['admin', 'super_admin'], true);
     }
 
-    /**
-     * Memeriksa apakah pengguna adalah pemilik kos.
-     */
     public function isPemilik(): bool
     {
         return $this->role === 'pemilik';
     }
 
-    /**
-     * Memeriksa apakah pengguna adalah pencari kos.
-     */
     public function isPencari(): bool
     {
         return $this->role === 'pencari';

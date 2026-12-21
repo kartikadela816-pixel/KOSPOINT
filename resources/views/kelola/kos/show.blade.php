@@ -206,7 +206,10 @@
                                 <td class="px-5 py-4">
                                     <div class="flex justify-end">
                                         @include('partials.aksi-baris', [
-                                            'ubah' => route($prefix.'.kamar.edit', $kamar->id),
+'ubah' => route($prefix.'.kamar.edit', [
+    'kamar' => $kamar->id,
+    'asal' => 'kos',
+]),
                                             'hapus' => route($prefix.'.kamar.destroy', $kamar->id),
                                             'konfirmasi' => 'Hapus kamar '.$kamar->nomor_kamar.'?',
                                         ])

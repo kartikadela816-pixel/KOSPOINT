@@ -1,0 +1,4901 @@
+﻿diff --git a/app/Http/Controllers/AuthController.php b/app/Http/Controllers/AuthController.php
+index b819b03..39dc561 100644
+--- a/app/Http/Controllers/AuthController.php
++++ b/app/Http/Controllers/AuthController.php
+@@ -2,10 +2,9 @@
+ 
+ namespace App\Http\Controllers;
+ 
+-use App\Models\User;
++use App\Services\ExpressApiService;
+ use Illuminate\Http\Request;
+ use Illuminate\Support\Facades\Auth;
+-use Illuminate\Support\Facades\Hash;
+ 
+ class AuthController extends Controller
+ {
+@@ -20,67 +19,217 @@ public function showRegister(Request $request)
+         return view('auth.register', compact('role'));
+     }
+ 
+-    public function register(Request $request)
++ 
++public function register(Request $request, ExpressApiService $api)
++{
++    $validated = $request->validate([
++        'name' => 'required|string|max:255',
++        'email' => 'required|email',
++        'nomor_hp' => 'required|string|max:20',
++        'password' => 'required|string|min:8|confirmed',
++        'role' => 'required|in:pencari,pemilik',
++    ], [
++        'password.confirmed' => 'Konfirmasi password tidak sama.',
++        'password.min' => 'Password minimal 8 karakter.',
++        'role.in' => 'Role pendaftaran tidak valid.',
++    ]);
++
++    // Jangan kirim password_confirmation ke Express.
++    unset($validated['password_confirmation']);
++
++    try {
++        $response = $api->post('/api/auth/register', $validated);
++
++        if ($response->status() === 409) {
++            return back()->withErrors([
++                'email' => 'Email sudah terdaftar.',
++            ])->withInput($request->except('password', 'password_confirmation'));
++        }
++
++        if (! $response->successful() || ! $response->json('success')) {
++            return back()->withErrors([
++                'email' => $response->json('message')
++                    ?? 'Registrasi gagal. Periksa kembali data kamu.',
++            ])->withInput($request->except('password', 'password_confirmation'));
++        }
++
++        $data = $response->json('data', []);
++        $token = $data['token'] ?? null;
++        $user = $data['user'] ?? null;
++
++        if (! $token || ! is_array($user)) {
++            return back()->withErrors([
++                'email' => 'Respons registrasi dari server tidak valid.',
++            ])->withInput($request->except('password', 'password_confirmation'));
++        }
++
++        if (! in_array($user['role'] ?? '', ['pencari', 'pemilik'], true)) {
++            return back()->withErrors([
++                'email' => 'Role akun tidak dikenali.',
++            ]);
++        }
++
++        $request->session()->regenerate();
++
++        $request->session()->put([
++            'express_token' => $token,
++            'express_user' => $user,
++        ]);
++
++        return $this->redirectByRole($user['role']);
++
++    } catch (\Throwable $e) {
++        report($e);
++
++        return back()->withErrors([
++            'email' => 'Server Express API tidak dapat dihubungi.',
++        ])->withInput($request->except('password', 'password_confirmation'));
++    }
++}
++
++
++    public function showForgotPassword()
++    {
++        return view('auth.forgot-password');
++    }
++
++    public function sendResetLink(Request $request, ExpressApiService $api)
+     {
+-        $request->validate([
+-            'name' => 'required|string|max:255',
+-            'email' => 'required|email|unique:users,email',
+-            'password' => 'required|min:6|confirmed',
+-            'nomor_hp' => 'required|string|max:20',
+-            'role' => 'required|in:pencari,pemilik',
++        $validated = $request->validate([
++            'email' => 'required|email',
+         ]);
+ 
+-        $user = User::create([
+-            'name' => $request->name,
+-            'email' => $request->email,
+-            'password' => Hash::make($request->password),
+-            'nomor_hp' => $request->nomor_hp,
+-            'role' => $request->role,
+-            'status_akun' => 'aktif',
++        try {
++            $response = $api->post('/api/auth/forgot-password', $validated);
++
++            if (! $response->successful() || ! $response->json('success')) {
++                return back()->withErrors([
++                    'email' => $response->json('message') ?? 'Gagal mengirim tautan reset password.',
++                ])->withInput();
++            }
++
++            return back()->with('status', $response->json('message'));
++        } catch (\Throwable $e) {
++            report($e);
++
++            return back()->withErrors([
++                'email' => 'Server Express API tidak dapat dihubungi.',
++            ])->withInput();
++        }
++    }
++
++    public function showResetPassword(Request $request)
++    {
++        return view('auth.reset-password', [
++            'email' => $request->query('email'),
++            'token' => $request->query('token'),
+         ]);
++    }
+ 
+-        Auth::login($user);
+-        $request->session()->regenerate();
++    public function resetPassword(Request $request, ExpressApiService $api)
++    {
++        $validated = $request->validate([
++            'email' => 'required|email',
++            'token' => 'required|string',
++            'password' => 'required|string|min:8|confirmed',
++        ], [
++            'password.min' => 'Password minimal 8 karakter.',
++            'password.confirmed' => 'Konfirmasi password tidak sama.',
++        ]);
+ 
+-        return $this->redirectByRole($user);
++        try {
++            $response = $api->post('/api/auth/reset-password', [
++                'email' => $validated['email'],
++                'token' => $validated['token'],
++                'password' => $validated['password'],
++            ]);
++
++            if (! $response->successful() || ! $response->json('success')) {
++                return back()->withErrors([
++                    'token' => $response->json('message') ?? 'Reset password gagal.',
++                ])->withInput($request->except('password', 'password_confirmation'));
++            }
++
++            return redirect()->route('login')->with(
++                'status',
++                $response->json('message') ?? 'Password berhasil diperbarui. Silakan login kembali.'
++            );
++        } catch (\Throwable $e) {
++            report($e);
++
++            return back()->withErrors([
++                'token' => 'Server Express API tidak dapat dihubungi.',
++            ]);
++        }
+     }
+ 
++
+     public function showLogin()
+     {
+         return view('auth.login');
+     }
+ 
+-    public function login(Request $request)
++    public function login(Request $request, ExpressApiService $api)
+     {
+         $credentials = $request->validate([
+             'email' => 'required|email',
+             'password' => 'required',
+         ]);
+ 
+-        if (Auth::attempt($credentials)) {
+-            // Akun yang dinonaktifkan admin tidak boleh masuk.
+-if (Auth::user()->status_akun === 'nonaktif') {
+-    Auth::logout();
++        try {
++            $response = $api->post('/api/auth/login', $credentials);
++
++            if (! $response->successful() || ! $response->json('success')) {
++                return back()->withErrors([
++                    'email' => 'Email atau password salah.',
++                ])->onlyInput('email');
++            }
++
++            $data = $response->json('data');
++            $token = $data['token'] ?? null;
++            $user = $data['user'] ?? null;
++
++            if (! $token || ! is_array($user)) {
++                return back()->withErrors([
++                    'email' => 'Respons login dari server tidak valid.',
++                ])->onlyInput('email');
++            }
++
++            if (! in_array($user['role'] ?? '', [
++                'pencari',
++                'pemilik',
++                'admin',
++                'super_admin',
++            ], true)) {
++                return back()->withErrors([
++                    'email' => 'Role akun tidak dikenali.',
++                ]);
++            }
+ 
+-    $request->session()->invalidate();
+-    $request->session()->regenerateToken();
++            $request->session()->regenerate();
+ 
+-    return redirect()->route('akun.nonaktif');
+-}
++            $request->session()->put([
++                'express_token' => $token,
++                'express_user' => $user,
++            ]);
+ 
+-            $request->session()->regenerate();
++            return $this->redirectByRole($user['role']);
++        } catch (\Throwable $e) {
++            report($e);
+ 
+-            return $this->redirectByRole(Auth::user());
++            return back()->withErrors([
++                'email' => 'Server Express API tidak dapat dihubungi.',
++            ])->onlyInput('email');
+         }
+-
+-        return back()->withErrors([
+-            'email' => 'Email atau password salah.',
+-        ])->onlyInput('email');
+     }
+ 
+     public function logout(Request $request)
+     {
+-        Auth::logout();
++        $request->session()->forget([
++            'express_token',
++            'express_user',
++        ]);
++
+ 
+         $request->session()->invalidate();
+         $request->session()->regenerateToken();
+@@ -88,20 +237,13 @@ public function logout(Request $request)
+         return redirect()->route('login');
+     }
+ 
+-    private function redirectByRole($user)
++    private function redirectByRole(string $role)
+     {
+-        if ($user->role === 'super_admin') {
+-            return redirect()->route('super_admin.dashboard');
+-        }
+-
+-        if ($user->role === 'admin') {
+-            return redirect()->route('admin.dashboard');
+-        }
+-
+-        if ($user->role === 'pemilik') {
+-            return redirect()->route('pemilik.dashboard');
+-        }
+-
+-        return redirect()->route('beranda');
++        return match ($role) {
++            'super_admin' => redirect()->route('super_admin.dashboard'),
++            'admin' => redirect()->route('admin.dashboard'),
++            'pemilik' => redirect()->route('pemilik.dashboard'),
++            default => redirect()->route('beranda'),
++        };
+     }
+ }
+diff --git a/app/Http/Controllers/BookingController.php b/app/Http/Controllers/BookingController.php
+index 5768868..c86b06a 100644
+--- a/app/Http/Controllers/BookingController.php
++++ b/app/Http/Controllers/BookingController.php
+@@ -72,6 +72,19 @@ public function batal(Booking $booking)
+         return back()->with('success', 'Booking dibatalkan.');
+     }
+ 
++// ===== Monitoring Super Admin =====
++
++public function superAdminIndex()
++{
++    abort_unless(Auth::user()->role === 'super_admin', 403);
++
++    $bookings = Booking::with(['pencari', 'kamar.kos', 'rental'])
++        ->latest('tanggal_booking')
++        ->get();
++
++    return view('super-admin.booking.index', compact('bookings'));
++}
++
+     // ===== Pemilik =====
+ 
+     public function masuk()
+diff --git a/app/Http/Controllers/DashboardController.php b/app/Http/Controllers/DashboardController.php
+index 10d6a82..c17cac4 100644
+--- a/app/Http/Controllers/DashboardController.php
++++ b/app/Http/Controllers/DashboardController.php
+@@ -8,6 +8,8 @@
+ use App\Models\Kos;
+ use App\Models\Notification;
+ use App\Models\Payment;
++use App\Models\Report;
++use App\Models\Review;
+ use App\Models\Rental;
+ use App\Models\User;
+ 
+@@ -115,29 +117,50 @@ public function pencari()
+     }
+ 
+     // DASHBOARD ADMIN
+-    public function admin()
+-    {
+-        $data = $this->dataDashboard();
+-
+-        $bookingPerStatus = Booking::selectRaw('status_booking, count(*) as total')
+-            ->groupBy('status_booking')
+-            ->pluck('total', 'status_booking');
++// DASHBOARD ADMIN
++public function admin()
++{
++    if (auth()->user()->admin_type === 'admin2') {
++        return view(
++            'admin.dashboard-admin2',
++            $this->dataDashboardAdmin2()
++        );
++    }
+ 
+-        $rentalPerStatus = Rental::selectRaw('status_sewa, count(*) as total')
+-            ->groupBy('status_sewa')
+-            ->pluck('total', 'status_sewa');
++    return view(
++        'admin.dashboard',
++        $this->dataDashboard()
++    );
++}
+ 
+-        return view('admin.dashboard', array_merge($data, [
++    // DATA DASHBOARD ADMIN 2
++    private function dataDashboardAdmin2(): array
++    {
++        return [
+             'totalBooking' => Booking::count(),
+-            'bookingPerStatus' => $bookingPerStatus,
++            'bookingMenunggu' => Booking::where('status_booking', 'menunggu')->count(),
++            'totalRental' => Rental::count(),
++            'sewaAktif' => Rental::where('status_sewa', 'aktif')->count(),
++            'totalPembayaran' => Payment::count(),
++            'pembayaranMenunggu' => Payment::where('status_pembayaran', 'menunggu')->count(),
++            'totalLaporan' => Report::count(),
++            'laporanMenunggu' => Report::where('status_laporan', 'menunggu')->count(),
++
+             'bookingTerbaru' => Booking::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
+                 ->latest()->take(5)->get(),
+ 
+-            'totalRental' => Rental::count(),
+-            'rentalPerStatus' => $rentalPerStatus,
+             'rentalTerbaru' => Rental::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
+                 ->latest()->take(5)->get(),
+-        ]));
++
++            'pembayaranTerbaru' => Payment::with('pencari:id,name')
++                ->latest()->take(5)->get(),
++
++            'laporanTerbaru' => Report::with(['pelapor:id,name', 'kos:id,nama_kos'])
++                ->latest()->take(5)->get(),
++
++            'ulasanTerbaru' => Review::with('rental')
++                ->latest()->take(5)->get(),
++        ];
+     }
+ 
+     // DASHBOARD SUPER ADMIN
+diff --git a/app/Http/Controllers/KamarController.php b/app/Http/Controllers/KamarController.php
+index f256e99..8677edb 100644
+--- a/app/Http/Controllers/KamarController.php
++++ b/app/Http/Controllers/KamarController.php
+@@ -1,119 +1,119 @@
+ <?php
+ 
+-namespace App\Http\Controllers;
++    namespace App\Http\Controllers;
+ 
+-use App\Http\Controllers\Concerns\KelolaKos;
+-use App\Models\KamarKos;
+-use Illuminate\Http\Request;
+-use Illuminate\Validation\Rule;
++    use App\Http\Controllers\Concerns\KelolaKos;
++    use App\Models\KamarKos;
++    use Illuminate\Http\Request;
++    use Illuminate\Validation\Rule;
+ 
+-/**
+- * CRUD kamar di dalam sebuah kos. Daftar kamar tampil di halaman detail kos.
+- */
+-class KamarController extends Controller
+-{
+-    use KelolaKos;
++    /**
++     * CRUD kamar di dalam sebuah kos. Daftar kamar tampil di halaman detail kos.
++     */
++    class KamarController extends Controller
++    {
++        use KelolaKos;
+ 
+ 
+-public function index(Request $request)
+-{
+-    $query = $this->kamarQuery()->with(['kos.pemilik']);
+-
+-    // Pencarian nomor kamar, nama kamar, atau nama kos.
+-    $query->when($request->filled('q'), function ($q) use ($request) {
+-        $kata = $request->q;
+-
+-        $q->where(function ($w) use ($kata) {
+-            $w->where('nomor_kamar', 'like', "%{$kata}%")
+-                ->orWhere('nama_kamar', 'like', "%{$kata}%")
+-                ->orWhereHas('kos', function ($kos) use ($kata) {
+-                    $kos->where('nama_kos', 'like', "%{$kata}%");
+-                });
++    public function index(Request $request)
++    {
++        $query = $this->kamarQuery()->with(['kos.pemilik']);
++
++        // Pencarian nomor kamar, nama kamar, atau nama kos.
++        $query->when($request->filled('q'), function ($q) use ($request) {
++            $kata = $request->q;
++
++            $q->where(function ($w) use ($kata) {
++                $w->where('nomor_kamar', 'like', "%{$kata}%")
++                    ->orWhere('nama_kamar', 'like', "%{$kata}%")
++                    ->orWhereHas('kos', function ($kos) use ($kata) {
++                        $kos->where('nama_kos', 'like', "%{$kata}%");
++                    });
++            });
+         });
+-    });
+-
+-    // Filter berdasarkan kos.
+-    $query->when($request->filled('kos_id'), function ($q) use ($request) {
+-        $q->where('id_kos', $request->kos_id);
+-    });
+-
+-    // Filter berdasarkan status kamar.
+-    $query->when($request->filled('status'), function ($q) use ($request) {
+-        $q->where('status_kamar', $request->status);
+-    });
+-
+-    $kamar = $query->latest()->paginate(10)->withQueryString();
+-
+-    // Daftar kos mengikuti hak akses pengguna.
+-    $daftarKos = $this->kosQuery()
+-        ->orderBy('nama_kos')
+-        ->get(['id', 'nama_kos']);
+-
+-    // Statistik seluruh kamar yang boleh dilihat pengguna.
+-    $statistik = [
+-        'total' => $this->kamarQuery()->count(),
+-        'tersedia' => $this->kamarQuery()->where('status_kamar', 'tersedia')->count(),
+-        'dipesan' => $this->kamarQuery()->where('status_kamar', 'dipesan')->count(),
+-        'terisi' => $this->kamarQuery()->where('status_kamar', 'terisi')->count(),
+-        'nonaktif' => $this->kamarQuery()->where('status_kamar', 'nonaktif')->count(),
+-    ];
+-
+-    return view('kelola.kamar.index', [
+-        'kamar' => $kamar,
+-        'daftarKos' => $daftarKos,
+-        'statistik' => $statistik,
+-        'prefix' => $this->prefix(),
+-    ]);
+-}
+ 
++        // Filter berdasarkan kos.
++        $query->when($request->filled('kos_id'), function ($q) use ($request) {
++            $q->where('id_kos', $request->kos_id);
++        });
+ 
+-    public function create(string $kos)
+-    {
+-        return view('kelola.kamar.create', [
+-            'kos' => $this->kosQuery()->findOrFail($kos),
+-            'kamar' => new KamarKos([
+-                'jenis_kamar_mandi' => 'dalam',
+-                'status_kamar' => 'tersedia',
+-                'uang_jaminan' => 0,
+-            ]),
+-            'prefix' => $this->prefix(),
+-        ]);
+-    }
+-
+-    public function store(Request $request, string $kos)
+-    {
+-        $kos = $this->kosQuery()->findOrFail($kos);
+-        $data = $request->validate($this->aturan($kos->id), $this->pesan(), $this->atribut());
+-        $data['uang_jaminan'] = $data['uang_jaminan'] ?? 0;
++        // Filter berdasarkan status kamar.
++        $query->when($request->filled('status'), function ($q) use ($request) {
++            $q->where('status_kamar', $request->status);
++        });
+ 
+-        $kos->kamar()->create($data);
++        $kamar = $query->latest()->paginate(10)->withQueryString();
+ 
+-        return redirect()->route($this->prefix().'.kos.show', $kos->id)
+-            ->with('sukses', 'Kamar berhasil ditambahkan.');
+-    }
++        // Daftar kos mengikuti hak akses pengguna.
++        $daftarKos = $this->kosQuery()
++            ->orderBy('nama_kos')
++            ->get(['id', 'nama_kos']);
+ 
+-    public function edit(string $kamar)
+-    {
+-        $kamar = $this->kamarQuery()->with('kos')->findOrFail($kamar);
++        // Statistik seluruh kamar yang boleh dilihat pengguna.
++        $statistik = [
++            'total' => $this->kamarQuery()->count(),
++            'tersedia' => $this->kamarQuery()->where('status_kamar', 'tersedia')->count(),
++            'dipesan' => $this->kamarQuery()->where('status_kamar', 'dipesan')->count(),
++            'terisi' => $this->kamarQuery()->where('status_kamar', 'terisi')->count(),
++            'nonaktif' => $this->kamarQuery()->where('status_kamar', 'nonaktif')->count(),
++        ];
+ 
+-        return view('kelola.kamar.edit', [
+-            'kos' => $kamar->kos,
++        return view('kelola.kamar.index', [
+             'kamar' => $kamar,
++            'daftarKos' => $daftarKos,
++            'statistik' => $statistik,
+             'prefix' => $this->prefix(),
+         ]);
+     }
+ 
+-    public function update(Request $request, string $kamar)
+-    {
+-        $kamar = $this->kamarQuery()->findOrFail($kamar);
+-        $data = $request->validate($this->aturan($kamar->id_kos, $kamar->id), $this->pesan(), $this->atribut());
+-        $data['uang_jaminan'] = $data['uang_jaminan'] ?? 0;
+ 
+-        $kamar->update($data);
++        public function create(string $kos)
++        {
++            return view('kelola.kamar.create', [
++                'kos' => $this->kosQuery()->findOrFail($kos),
++                'kamar' => new KamarKos([
++                    'jenis_kamar_mandi' => 'dalam',
++                    'status_kamar' => 'tersedia',
++                    'uang_jaminan' => 0,
++                ]),
++                'prefix' => $this->prefix(),
++            ]);
++        }
+ 
+-        return redirect()->route($this->prefix().'.kos.show', $kamar->id_kos)
+-            ->with('sukses', 'Data kamar berhasil diperbarui.');
+-    }
++        public function store(Request $request, string $kos)
++        {
++            $kos = $this->kosQuery()->findOrFail($kos);
++            $data = $request->validate($this->aturan($kos->id), $this->pesan(), $this->atribut());
++            $data['uang_jaminan'] = $data['uang_jaminan'] ?? 0;
++
++            $kos->kamar()->create($data);
++
++            return redirect()->route($this->prefix().'.kos.show', $kos->id)
++                ->with('sukses', 'Kamar berhasil ditambahkan.');
++        }
++
++        public function edit(string $kamar)
++        {
++            $kamar = $this->kamarQuery()->with('kos')->findOrFail($kamar);
++
++            return view('kelola.kamar.edit', [
++                'kos' => $kamar->kos,
++                'kamar' => $kamar,
++                'prefix' => $this->prefix(),
++            ]);
++        }
++
++        public function update(Request $request, string $kamar)
++        {
++            $kamar = $this->kamarQuery()->findOrFail($kamar);
++            $data = $request->validate($this->aturan($kamar->id_kos, $kamar->id), $this->pesan(), $this->atribut());
++            $data['uang_jaminan'] = $data['uang_jaminan'] ?? 0;
++
++            $kamar->update($data);
++
++return redirect()->route($this->prefix().'.kamar.index')
++    ->with('sukses', 'Data kamar berhasil diperbarui.');
++        }
+ 
+ 
+ public function destroy(string $kamar)
+@@ -124,35 +124,39 @@ public function destroy(string $kamar)
+         return back()->with('galat', 'Kamar yang sedang terisi atau dipesan tidak bisa dihapus.');
+     }
+ 
++    // Simpan ID kos sebelum data kamar dihapus.
++    $idKos = $kamar->id_kos;
++
+     $kamar->delete();
+ 
+-    return redirect()->back()
++    return redirect()
++        ->route($this->prefix().'.kos.show', $idKos)
+         ->with('sukses', 'Kamar berhasil dihapus.');
+ }
+ 
+-    /** Kamar yang boleh diakses = kamar milik kos yang boleh diakses. */
+-    private function kamarQuery()
+-    {
+-        return KamarKos::whereHas('kos', function ($query) {
+-            if (! auth()->user()->isAdminOrSuperAdmin()) {
+-                $query->where('id_pemilik', auth()->id());
+-            }
+-        });
+-    }
+-
+-    private function aturan(int $idKos, ?int $abaikanId = null): array
+-    {
+-        return [
+-            'nomor_kamar' => [
+-                'required', 'string', 'max:30',
+-                Rule::unique('kamar_kos', 'nomor_kamar')->where('id_kos', $idKos)->ignore($abaikanId),
+-            ],
+-            'nama_kamar' => ['nullable', 'string', 'max:255'],
+-            'harga_per_bulan' => ['required', 'numeric', 'min:1', 'max:9999999999'],
+-            'uang_jaminan' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
+-            'jenis_kamar_mandi' => ['required', Rule::in(['dalam', 'luar'])],
+-            'status_kamar' => ['required', Rule::in(['tersedia', 'dipesan', 'terisi', 'nonaktif'])],
+-            'deskripsi' => ['nullable', 'string', 'max:2000'],
+-        ];
++        /** Kamar yang boleh diakses = kamar milik kos yang boleh diakses. */
++        private function kamarQuery()
++        {
++            return KamarKos::whereHas('kos', function ($query) {
++                if (! auth()->user()->isAdminOrSuperAdmin()) {
++                    $query->where('id_pemilik', auth()->id());
++                }
++            });
++        }
++
++        private function aturan(int $idKos, ?int $abaikanId = null): array
++        {
++            return [
++                'nomor_kamar' => [
++                    'required', 'string', 'max:30',
++                    Rule::unique('kamar_kos', 'nomor_kamar')->where('id_kos', $idKos)->ignore($abaikanId),
++                ],
++                'nama_kamar' => ['nullable', 'string', 'max:255'],
++                'harga_per_bulan' => ['required', 'numeric', 'min:1', 'max:9999999999'],
++                'uang_jaminan' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
++                'jenis_kamar_mandi' => ['required', Rule::in(['dalam', 'luar'])],
++                'status_kamar' => ['required', Rule::in(['tersedia', 'dipesan', 'terisi', 'nonaktif'])],
++                'deskripsi' => ['nullable', 'string', 'max:2000'],
++            ];
++        }
+     }
+-}
+diff --git a/app/Http/Controllers/KosController.php b/app/Http/Controllers/KosController.php
+index 8bbd95b..d3f08d2 100644
+--- a/app/Http/Controllers/KosController.php
++++ b/app/Http/Controllers/KosController.php
+@@ -5,108 +5,436 @@
+ use App\Http\Controllers\Concerns\KelolaKos;
+ use App\Models\Kos;
+ use App\Models\User;
++use App\Models\KamarKos;
++use App\Services\ExpressApiService;
+ use Illuminate\Http\Request;
++use Illuminate\Pagination\LengthAwarePaginator;
+ use Illuminate\Validation\Rule;
+ 
+-/**
+- * CRUD kos. Dipakai pemilik (hanya kos miliknya) serta admin dan super admin (semua kos).
+- */
+ class KosController extends Controller
+ {
+     use KelolaKos;
+ 
+-    public function index(Request $request)
++    /**
++     * Menampilkan daftar kos dari Express API.
++     */
++    public function index(Request $request, ExpressApiService $api)
+     {
+-        $kos = $this->kosQuery()
+-            ->with('pemilik:id,name')
+-            ->withCount('kamar')
+-            ->when($request->query('q'), function ($query, $kata) {
+-                $query->where(function ($w) use ($kata) {
+-                    $w->where('nama_kos', 'like', "%{$kata}%")
+-                      ->orWhere('alamat', 'like', "%{$kata}%");
+-                });
+-            })
+-            ->when($request->query('status'), fn ($query, $status) => $query->where('status_kos', $status))
+-            ->latest()
+-            ->paginate(10)
+-            ->withQueryString();
+-
+-        return view('kelola.kos.index', ['kos' => $kos, 'prefix' => $this->prefix()]);
++        try {
++            $params = [];
++
++            if ($request->filled('q')) {
++                $params['search'] = $request->q;
++            }
++
++            $endpoint = '/api/kos';
++
++            if (!empty($params)) {
++                $endpoint .= '?' . http_build_query($params);
++            }
++
++            $response = $api->get($endpoint, session('express_token'));
++
++            if (!$response->successful() || !$response->json('success')) {
++                return $this->halamanIndexKos(
++                    $request,
++                    collect(),
++                    $response->json('message') ?? 'Gagal mengambil data kos dari API.'
++                );
++            }
++
++            $items = collect($response->json('data', []));
++
++            // Filter status dilakukan di Laravel karena API belum
++            // menyediakan parameter filter status.
++            if ($request->filled('status')) {
++                $items = $items->where('status_kos', $request->status);
++            }
++
++            // API daftar kos belum mengirim data pemilik.
++            // Ambil detail masing-masing kos agar tampilan tetap lengkap.
++            $items = $items->map(function ($item) use ($api) {
++                if (!empty($item['id'])) {
++                    $detail = $api->get(
++                        '/api/kos/' . $item['id'],
++                        session('express_token')
++                    );
++
++                    if ($detail->successful() && $detail->json('success')) {
++                        $dataDetail = $detail->json('data', []);
++                        $item['pemilik'] = $dataDetail['pemilik'] ?? null;
++                        $item['kamar'] = $dataDetail['kamar'] ?? [];
++                    }
++                }
++
++                return $this->kosModel($item);
++            })->values();
++
++            return $this->halamanIndexKos($request, $items, null);
++
++        } catch (\Throwable $e) {
++            report($e);
++
++            return $this->halamanIndexKos(
++                $request,
++                collect(),
++                'Tidak dapat terhubung ke Express API.'
++            );
++        }
+     }
+ 
++    /**
++     * Membuat paginator agar tampilan Blade lama tetap bisa digunakan.
++     */
++    private function halamanIndexKos(
++        Request $request,
++        $items,
++        ?string $apiError
++    ) {
++        $page = LengthAwarePaginator::resolveCurrentPage();
++        $perPage = 10;
++
++        $kos = new LengthAwarePaginator(
++            $items->forPage($page, $perPage)->values(),
++            $items->count(),
++            $perPage,
++            $page,
++            [
++                'path' => $request->url(),
++                'query' => $request->query(),
++            ]
++        );
++
++        return view('kelola.kos.index', [
++            'kos' => $kos,
++            'prefix' => $this->prefix(),
++            'apiError' => $apiError,
++        ]);
++    }
++
++    /**
++     * Form tambah kos.
++     */
+     public function create()
+     {
+         return view('kelola.kos.create', [
+-            'kos' => new Kos(['jenis_kos' => 'campur', 'status_kos' => 'draft']),
++            'kos' => new Kos([
++                'jenis_kos' => 'campur',
++                'status_kos' => 'draft',
++            ]),
+             'prefix' => $this->prefix(),
+             'daftarPemilik' => $this->daftarPemilik(),
+         ]);
+     }
+ 
+-    public function store(Request $request)
++    /**
++     * Menyimpan kos melalui Express API.
++     */
++    public function store(Request $request, ExpressApiService $api)
+     {
+-        $data = $request->validate($this->aturan(), $this->pesan(), $this->atribut());
++        $data = $request->validate(
++            $this->aturan(),
++            $this->pesan(),
++            $this->atribut()
++        );
++
++        try {
++            $response = $api->post(
++                '/api/kos',
++                $data,
++                session('express_token')
++            );
++
++            if (!$response->successful() || !$response->json('success')) {
++                return back()
++                    ->withErrors([
++                        'nama_kos' => $response->json('message')
++                            ?? 'Gagal menambahkan kos.',
++                    ])
++                    ->withInput();
++            }
++
++            $id = $response->json('data.id');
+ 
+-        // Pemilik selalu menjadi pemilik kos yang ia buat sendiri.
+-        if (! auth()->user()->isAdminOrSuperAdmin()) {
+-            $data['id_pemilik'] = auth()->id();
++            if (!$id) {
++                return redirect()
++                    ->route($this->prefix() . '.kos.index')
++                    ->with('sukses', 'Kos berhasil ditambahkan.');
++            }
++
++            return redirect()
++                ->route($this->prefix() . '.kos.show', $id)
++                ->with('sukses', 'Kos berhasil ditambahkan. Sekarang tambahkan kamarnya.');
++
++        } catch (\Throwable $e) {
++            report($e);
++
++            return back()
++                ->withErrors([
++                    'nama_kos' => 'Server Express API tidak dapat dihubungi.',
++                ])
++                ->withInput();
+         }
++    }
++
++    /**
++     * Menampilkan detail kos dari Express API.
++     */
++    public function show(string $kos, ExpressApiService $api)
++    {
++        try {
++            $response = $api->get(
++                '/api/kos/' . $kos,
++                session('express_token')
++            );
+ 
+-        $kos = Kos::create($data);
++            if (!$response->successful() || !$response->json('success')) {
++                abort($response->status() === 404 ? 404 : 502);
++            }
+ 
+-        return redirect()->route($this->prefix().'.kos.show', $kos->id)
+-            ->with('sukses', 'Kos berhasil ditambahkan. Sekarang tambahkan kamarnya.');
++            $dataKos = $this->kosModel($response->json('data'));
++
++            $this->cekKepemilikanKos($dataKos);
++
++            return view('kelola.kos.show', [
++                'kos' => $dataKos,
++                'prefix' => $this->prefix(),
++                'apiError' => null,
++            ]);
++
++        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
++            throw $e;
++        } catch (\Throwable $e) {
++            report($e);
++            abort(502, 'Gagal mengambil detail kos dari Express API.');
++        }
+     }
+ 
+-    public function show(string $kos)
++    /**
++     * Form edit kos.
++     */
++    public function edit(string $kos, ExpressApiService $api)
+     {
+-        $kos = $this->kosQuery()
+-            ->with([
+-                'pemilik:id,name,email,nomor_hp',
+-                'kamar' => fn ($q) => $q->orderBy('nomor_kamar'),
+-            ])
+-            ->findOrFail($kos);
+-
+-        return view('kelola.kos.show', ['kos' => $kos, 'prefix' => $this->prefix()]);
++        try {
++            $response = $api->get(
++                '/api/kos/' . $kos,
++                session('express_token')
++            );
++
++            if (!$response->successful() || !$response->json('success')) {
++                abort($response->status() === 404 ? 404 : 502);
++            }
++
++            $dataKos = $this->kosModel($response->json('data'));
++
++            $this->cekKepemilikanKos($dataKos);
++
++            return view('kelola.kos.edit', [
++                'kos' => $dataKos,
++                'prefix' => $this->prefix(),
++                'daftarPemilik' => $this->daftarPemilik(),
++            ]);
++
++        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
++            throw $e;
++        } catch (\Throwable $e) {
++            report($e);
++            abort(502, 'Gagal mengambil data kos dari Express API.');
++        }
+     }
+ 
+-    public function edit(string $kos)
++    /**
++     * Memperbarui kos melalui Express API.
++     */
++    public function update(
++        Request $request,
++        string $kos,
++        ExpressApiService $api
++    ) {
++        $data = $request->validate(
++            $this->aturan(),
++            $this->pesan(),
++            $this->atribut()
++        );
++
++        // Pemilik tidak boleh mengganti pemilik kos melalui form.
++        if (!auth()->user()->isAdminOrSuperAdmin()) {
++            unset($data['id_pemilik']);
++        }
++
++        try {
++            $response = $api->put(
++                '/api/kos/' . $kos,
++                $data,
++                session('express_token')
++            );
++
++            if (!$response->successful() || !$response->json('success')) {
++                return back()
++                    ->withErrors([
++                        'nama_kos' => $response->json('message')
++                            ?? 'Gagal memperbarui kos.',
++                    ])
++                    ->withInput();
++            }
++
++            return redirect()
++                ->route($this->prefix() . '.kos.show', $kos)
++                ->with('sukses', 'Data kos berhasil diperbarui.');
++
++        } catch (\Throwable $e) {
++            report($e);
++
++            return back()
++                ->withErrors([
++                    'nama_kos' => 'Server Express API tidak dapat dihubungi.',
++                ])
++                ->withInput();
++        }
++    }
++
++    /**
++     * Menghapus kos melalui soft delete Express API.
++     */
++    public function destroy(string $kos, ExpressApiService $api)
+     {
+-        return view('kelola.kos.edit', [
+-            'kos' => $this->kosQuery()->findOrFail($kos),
+-            'prefix' => $this->prefix(),
+-            'daftarPemilik' => $this->daftarPemilik(),
+-        ]);
++        try {
++            $response = $api->delete(
++                '/api/kos/' . $kos,
++                session('express_token')
++            );
++
++            if (!$response->successful() || !$response->json('success')) {
++                return back()->with(
++                    'galat',
++                    $response->json('message') ?? 'Kos gagal dihapus.'
++                );
++            }
++
++            return redirect()
++                ->route($this->prefix() . '.kos.index')
++                ->with('sukses', 'Kos berhasil dihapus.');
++
++        } catch (\Throwable $e) {
++            report($e);
++
++            return back()->with(
++                'galat',
++                'Server Express API tidak dapat dihubungi.'
++            );
++        }
+     }
+ 
+-    public function update(Request $request, string $kos)
++    /**
++     * Detail kos untuk halaman publik.
++     */
++    public function detail(string $kos, ExpressApiService $api)
+     {
+-        $kos = $this->kosQuery()->findOrFail($kos);
+-        $kos->update($request->validate($this->aturan(), $this->pesan(), $this->atribut()));
++        try {
++            $response = $api->get(
++                '/api/kos/' . $kos,
++                session('express_token')
++            );
++
++            if (!$response->successful() || !$response->json('success')) {
++                abort(404);
++            }
++
++            $dataKos = $this->kosModel($response->json('data'));
+ 
+-        return redirect()->route($this->prefix().'.kos.show', $kos->id)
+-            ->with('sukses', 'Data kos berhasil diperbarui.');
++            if ($dataKos->status_kos !== 'aktif') {
++                abort(404);
++            }
++
++            return view('detail-kos', [
++                'kos' => $dataKos,
++                'sudahFavorit' => false,
++            ]);
++
++        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
++            throw $e;
++        } catch (\Throwable $e) {
++            report($e);
++            abort(502, 'Gagal mengambil detail kos.');
++        }
+     }
+ 
+-    public function destroy(string $kos)
++    /**
++     * Mengubah data JSON Express menjadi model Kos
++     * agar Blade lama tetap dapat membaca properti dan relasi.
++     */
++    private function kosModel(array $data): Kos
+     {
+-        $kos = $this->kosQuery()->findOrFail($kos);
++        $kos = new Kos();
++        $kos->forceFill($data);
++
++        // Relasi pemilik.
++        if (isset($data['pemilik']) && is_array($data['pemilik'])) {
++            $pemilik = new User();
++            $pemilik->forceFill($data['pemilik']);
++
++            $kos->setRelation('pemilik', $pemilik);
++        } else {
++            $kos->setRelation('pemilik', null);
++        }
++
++        // Relasi kamar.
++        $daftarKamar = collect($data['kamar'] ?? [])
++            ->map(function ($item) {
++                $kamar = new KamarKos();
++                $kamar->forceFill($item);
++
++                return $kamar;
++            });
+ 
+-        if ($kos->kamar()->whereIn('status_kamar', ['terisi', 'dipesan'])->exists()) {
+-            return back()->with('galat', 'Kos tidak bisa dihapus karena masih ada kamar yang terisi atau dipesan.');
++        $kos->setRelation('kamar', $daftarKamar);
++        $kos->setAttribute('kamar_count', $daftarKamar->count());
++
++        // API kos saat ini belum mengirim data foto kos.
++        $kos->setRelation('fotoKos', collect());
++
++        return $kos;
++    }
++
++    /**
++     * Memastikan pemilik hanya mengakses kos miliknya.
++     */
++    private function cekKepemilikanKos(Kos $kos): void
++    {
++        if (
++            auth()->user()->role === 'pemilik' &&
++            (int) $kos->id_pemilik !== (int) auth()->id()
++        ) {
++            abort(403, 'Kamu tidak memiliki izin untuk mengakses kos ini.');
+         }
++    }
+ 
+-        $kos->delete();
++    /**
++     * Daftar pemilik untuk pilihan pada form admin.
++     */
++    private function daftarPemilik()
++    {
++        if (!auth()->user()->isAdminOrSuperAdmin()) {
++            return collect();
++        }
+ 
+-        return redirect()->route($this->prefix().'.kos.index')
+-            ->with('sukses', 'Kos berhasil dihapus.');
++        return User::where('role', 'pemilik')
++            ->where('status_akun', 'aktif')
++            ->orderBy('name')
++            ->get(['id', 'name']);
+     }
+ 
++    /**
++     * Aturan validasi form kos.
++     */
+     private function aturan(): array
+     {
+         $aturan = [
+             'nama_kos' => ['required', 'string', 'max:255'],
+-            'jenis_kos' => ['required', Rule::in(['putra', 'putri', 'campur'])],
++            'jenis_kos' => [
++                'required',
++                Rule::in(['putra', 'putri', 'campur']),
++            ],
+             'alamat' => ['required', 'string', 'max:1000'],
+             'deskripsi' => ['nullable', 'string', 'max:5000'],
+             'aturan_kos' => ['nullable', 'string', 'max:5000'],
+@@ -114,49 +442,20 @@ private function aturan(): array
+             'nomor_telepon' => ['nullable', 'string', 'max:20'],
+             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+-            'status_kos' => ['required', Rule::in(['draft', 'aktif', 'nonaktif'])],
++            'status_kos' => [
++                'required',
++                Rule::in(['draft', 'aktif', 'nonaktif']),
++            ],
+         ];
+ 
+-        // Hanya admin dan super admin yang boleh menentukan pemilik kos.
+         if (auth()->user()->isAdminOrSuperAdmin()) {
+-            $aturan['id_pemilik'] = ['required', Rule::exists('users', 'id')->where('role', 'pemilik')];
++            $aturan['id_pemilik'] = [
++                'required',
++                'integer',
++                'min:1',
++            ];
+         }
+ 
+         return $aturan;
+     }
+-
+-    private function daftarPemilik()
+-    {
+-        if (! auth()->user()->isAdminOrSuperAdmin()) {
+-            return collect();
+-        }
+-
+-        return User::where('role', 'pemilik')->orderBy('name')->get(['id', 'name']);
+-    }
+-
+-    public function detail(string $kos)
+-{
+-    $dataKos = Kos::query()
+-        ->where('status_kos', 'aktif')
+-        ->with('pemilik:id,name,nomor_hp')
+-        ->with([
+-            'fotoKos' => fn ($query) => $query->orderBy('urutan'),
+-            'kamar' => fn ($query) => $query->orderBy('nomor_kamar'),
+-        ])
+-        ->findOrFail($kos);
+-
+-    $sudahFavorit = false;
+-
+-    if (auth()->check() && auth()->user()->isPencari()) {
+-        $sudahFavorit = auth()->user()
+-            ->favorites()
+-            ->where('kos_id', $dataKos->id)
+-            ->exists();
+-    }
+-
+-    return view('detail-kos', [
+-        'kos' => $dataKos,
+-        'sudahFavorit' => $sudahFavorit,
+-    ]);
+-}
+ }
+diff --git a/app/Http/Controllers/PaymentController.php b/app/Http/Controllers/PaymentController.php
+index 64eddab..2460085 100644
+--- a/app/Http/Controllers/PaymentController.php
++++ b/app/Http/Controllers/PaymentController.php
+@@ -28,7 +28,14 @@ public function index()
+     // Menampilkan seluruh pembayaran untuk admin
+     public function adminIndex()
+     {
+-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
++abort_unless(
++    Auth::user()->role === 'super_admin' ||
++    (
++        Auth::user()->role === 'admin' &&
++        Auth::user()->admin_type === 'admin2'
++    ),
++    403
++);
+ 
+         $payments = Payment::with(['rental', 'pencari', 'pemeriksa'])
+             ->latest()
+@@ -202,7 +209,11 @@ public function store(Request $request)
+     // Menyetujui pembayaran
+     public function approve($id)
+     {
+-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
++abort_unless(
++    Auth::user()->role === 'admin' &&
++    Auth::user()->admin_type === 'admin2',
++    403
++);
+ 
+         DB::transaction(function () use ($id) {
+             $payment = Payment::with('pencari')
+@@ -239,7 +250,11 @@ public function approve($id)
+     // Menolak pembayaran
+     public function reject(Request $request, $id)
+     {
+-        abort_unless(Auth::user()->isAdminOrSuperAdmin(), 403);
++abort_unless(
++    Auth::user()->role === 'admin' &&
++    Auth::user()->admin_type === 'admin2',
++    403
++);
+ 
+         $validated = $request->validate([
+             'catatan_pemeriksa' => ['nullable', 'string', 'max:1000'],
+diff --git a/app/Http/Controllers/ProfilController.php b/app/Http/Controllers/ProfilController.php
+index deac0d5..cbf0013 100644
+--- a/app/Http/Controllers/ProfilController.php
++++ b/app/Http/Controllers/ProfilController.php
+@@ -2,46 +2,95 @@
+ 
+ namespace App\Http\Controllers;
+ 
+-use App\Http\Controllers\Concerns\KelolaKos;
++use App\Services\ExpressApiService;
+ use Illuminate\Http\Request;
+-use Illuminate\Validation\Rule;
+ 
+-/**
+- * Profil pengguna: dipakai semua role untuk mengubah data diri dan password.
+- */
+ class ProfilController extends Controller
+ {
+-    use KelolaKos;
+-
+-    public function edit()
++    public function edit(Request $request)
+     {
+-        return view('profil.edit', ['pengguna' => auth()->user()]);
++        return view('profil.edit', [
++            'pengguna' => $request->user(),
++        ]);
+     }
+ 
+-    public function update(Request $request)
++    public function update(Request $request, ExpressApiService $api)
+     {
+-        $pengguna = $request->user();
+-
+         $data = $request->validate([
+             'name' => ['required', 'string', 'max:255'],
+-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($pengguna->id)],
++            'email' => ['required', 'email', 'max:255'],
+             'nomor_hp' => ['nullable', 'string', 'max:20'],
+-        ], $this->pesan(), $this->atribut());
++        ]);
++
++        $token = $request->session()->get('express_token');
++
++        $response = $api->put('/api/auth/profile', $data, $token);
++
++        if (! $response->successful() || ! $response->json('success')) {
++            return back()->withErrors([
++                'email' => $response->json('message') ?? 'Profil gagal diperbarui.',
++            ])->withInput();
++        }
++
++        $sessionUser = $request->session()->get('express_user', []);
++
++        $request->session()->put('express_user', array_merge($sessionUser, $data));
++
++        return back()->with('success', $response->json('message') ?? 'Profil berhasil diperbarui.');
++    }
+ 
+-        $pengguna->update($data);
++    public function password(Request $request, ExpressApiService $api)
++    {
++        $data = $request->validate([
++            'password_lama' => ['required', 'string'],
++            'password_baru' => ['required', 'string', 'min:8', 'confirmed'],
++        ]);
++
++        $token = $request->session()->get('express_token');
++
++        $response = $api->put('/api/auth/change-password', [
++            'current_password' => $data['password_lama'],
++            'new_password' => $data['password_baru'],
++            'new_password_confirmation' => $data['password_baru_confirmation'],
++        ], $token);
++
++        if (! $response->successful() || ! $response->json('success')) {
++            return back()->withErrors([
++                'password_lama' => $response->json('message') ?? 'Password gagal diubah.',
++            ]);
++        }
+ 
+-        return redirect()->route('profil.edit')->with('sukses', 'Profil berhasil diperbarui.');
++        return back()->with('success', $response->json('message') ?? 'Password berhasil diubah.');
+     }
+ 
+-    public function password(Request $request)
++    public function photo(Request $request, ExpressApiService $api)
+     {
+-        $request->validateWithBag('password', [
+-            'current_password' => ['required', 'current_password'],
+-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+-        ], $this->pesan(), $this->atribut() + ['current_password' => 'Password saat ini']);
++        $request->validate([
++            'foto_profil' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
++        ]);
++
++        $token = $request->session()->get('express_token');
++
++        $response = $api->upload(
++            '/api/auth/profile/photo',
++            $request->file('foto_profil'),
++            'foto_profil',
++            $token
++        );
++
++        if (! $response->successful() || ! $response->json('success')) {
++            return back()->withErrors([
++                'foto_profil' => $response->json('message') ?? 'Foto profil gagal diperbarui.',
++            ]);
++        }
++
++        $sessionUser = $request->session()->get('express_user', []);
+ 
+-        $request->user()->update(['password' => $request->password]);
++        $request->session()->put('express_user', array_merge($sessionUser, [
++            'foto_profil' => $response->json('data.foto_profil'),
++            'foto_profil_url' => $response->json('data.foto_profil_url'),
++        ]));
+ 
+-        return redirect()->route('profil.edit')->with('sukses', 'Password berhasil diganti.');
++        return back()->with('success', $response->json('message') ?? 'Foto profil berhasil diperbarui.');
+     }
+ }
+diff --git a/app/Http/Controllers/RentalController.php b/app/Http/Controllers/RentalController.php
+index 102e983..f3b2422 100644
+--- a/app/Http/Controllers/RentalController.php
++++ b/app/Http/Controllers/RentalController.php
+@@ -30,6 +30,23 @@ public function index()
+         return view('rental.index', compact('rentals'));
+     }
+ 
++// ===== Monitoring Super Admin =====
++
++public function superAdminIndex()
++{
++    abort_unless(Auth::user()->role === 'super_admin', 403);
++
++    $rentals = Rental::with([
++        'pencari',
++        'kamar.kos',
++        'booking',
++    ])
++        ->latest('tanggal_mulai')
++        ->get();
++
++    return view('super-admin.rental.index', compact('rentals'));
++}
++
+     public function show(Rental $rental)
+     {
+         $user = Auth::user();
+diff --git a/app/Http/Controllers/ReportController.php b/app/Http/Controllers/ReportController.php
+index f1ccb5b..05695c0 100644
+--- a/app/Http/Controllers/ReportController.php
++++ b/app/Http/Controllers/ReportController.php
+@@ -72,6 +72,12 @@ public function adminIndex()
+      */
+     public function update(Request $request, Report $report)
+     {
++        abort_unless(
++            Auth::user()->role === 'admin' &&
++            Auth::user()->admin_type === 'admin2',
++            403
++        );
++
+         $validated = $request->validate([
+             'status_laporan' => [
+                 'required',
+diff --git a/app/Http/Controllers/ReviewController.php b/app/Http/Controllers/ReviewController.php
+index 0a085b1..5ff5a34 100644
+--- a/app/Http/Controllers/ReviewController.php
++++ b/app/Http/Controllers/ReviewController.php
+@@ -90,6 +90,12 @@ public function adminIndex()
+     // Admin memoderasi ulasan
+     public function update(Request $request, Review $review)
+     {
++        abort_unless(
++            Auth::user()->role === 'admin' &&
++            Auth::user()->admin_type === 'admin2',
++            403
++        );
++
+         $validated = $request->validate([
+             'status_ulasan' => [
+                 'required',
+@@ -112,4 +118,4 @@ public function update(Request $request, Review $review)
+         return redirect()->route('admin.reviews.index')
+             ->with('success', 'Ulasan berhasil diperbarui.');
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/app/Http/Middleware/EnsureRole.php b/app/Http/Middleware/EnsureRole.php
+index 886f233..818859f 100644
+--- a/app/Http/Middleware/EnsureRole.php
++++ b/app/Http/Middleware/EnsureRole.php
+@@ -4,27 +4,17 @@
+ 
+ use Closure;
+ use Illuminate\Http\Request;
+-use Illuminate\Support\Facades\Auth;
+ use Symfony\Component\HttpFoundation\Response;
+ 
+-/**
+- * Membatasi akses berdasarkan role pengguna.
+- * Pemakaian di route: ->middleware(['auth', 'role:admin,pemilik'])
+- */
+ class EnsureRole
+ {
+     public function handle(Request $request, Closure $next, string ...$roles): Response
+     {
+         $user = $request->user();
+ 
+-        // Akun yang dinonaktifkan admin tidak boleh memakai aplikasi.
+-if ($user->status_akun === 'nonaktif') {
+-    Auth::logout();
+-    $request->session()->invalidate();
+-    $request->session()->regenerateToken();
+-
+-    return redirect()->route('akun.nonaktif');
+-}
++        if (! $user) {
++            return redirect()->route('login');
++        }
+ 
+         if (! in_array($user->role, $roles, true)) {
+             abort(403);
+diff --git a/app/Models/User.php b/app/Models/User.php
+index b69f09e..b3f3960 100644
+--- a/app/Models/User.php
++++ b/app/Models/User.php
+@@ -23,6 +23,7 @@ class User extends Authenticatable
+         'password',
+         'nomor_hp',
+         'role',
++        'admin_type',
+         'status_akun',
+     ];
+ 
+@@ -48,7 +49,7 @@ protected function casts(): array
+     }
+ 
+     /**
+-     * Daftar kos milik pengguna (untuk role pemilik).
++     * Daftar kos milik pengguna.
+      */
+     public function kos()
+     {
+@@ -71,43 +72,28 @@ public function notifications()
+         return $this->hasMany(Notification::class, 'id_user');
+     }
+ 
+-    /**
+-     * Memeriksa apakah pengguna adalah admin.
+-     */
+     public function isAdmin(): bool
+     {
+         return $this->role === 'admin';
+     }
+ 
+-    /**
+-     * Memeriksa apakah pengguna adalah super admin.
+-     */
+     public function isSuperAdmin(): bool
+     {
+         return $this->role === 'super_admin';
+     }
+ 
+-    /**
+-     * Memeriksa apakah pengguna adalah admin atau super admin.
+-     */
+     public function isAdminOrSuperAdmin(): bool
+     {
+         return in_array($this->role, ['admin', 'super_admin'], true);
+     }
+ 
+-    /**
+-     * Memeriksa apakah pengguna adalah pemilik kos.
+-     */
+     public function isPemilik(): bool
+     {
+         return $this->role === 'pemilik';
+     }
+ 
+-    /**
+-     * Memeriksa apakah pengguna adalah pencari kos.
+-     */
+     public function isPencari(): bool
+     {
+         return $this->role === 'pencari';
+     }
+-}
++}
+\ No newline at end of file
+diff --git a/app/Providers/AppServiceProvider.php b/app/Providers/AppServiceProvider.php
+index 452e6b6..3d67c01 100644
+--- a/app/Providers/AppServiceProvider.php
++++ b/app/Providers/AppServiceProvider.php
+@@ -2,23 +2,88 @@
+ 
+ namespace App\Providers;
+ 
++use App\Models\User;
++use App\Services\ExpressApiService;
++use Illuminate\Http\Request;
++use Illuminate\Support\Facades\Auth;
+ use Illuminate\Support\ServiceProvider;
+ 
+ class AppServiceProvider extends ServiceProvider
+ {
+-    /**
+-     * Register any application services.
+-     */
+     public function register(): void
+     {
+         //
+     }
+ 
+-    /**
+-     * Bootstrap any application services.
+-     */
+     public function boot(): void
+     {
+-        //
++Auth::viaRequest('express-session', function (Request $request) {
++
++    if (! $request->hasSession()) {
++        return null;
++    }
++
++    $token = $request->session()->get('express_token');
++
++            if (! $token) {
++                return null;
++            }
++
++            try {
++                $response = app(ExpressApiService::class)
++                    ->get('/api/auth/me', $token);
++
++                if (! $response->successful() || ! $response->json('success')) {
++                    $request->session()->forget([
++                        'express_token',
++                        'express_user',
++                    ]);
++
++                    return null;
++                }
++
++                $apiUser = $response->json('data.user');
++       
++                $sessionUser = $request->session()->get('express_user', []);
++
++                if (
++                    ! is_array($apiUser) ||
++                    empty($apiUser['id']) ||
++                    empty($apiUser['email']) ||
++                    empty($apiUser['role'])
++                ) {
++                    $request->session()->forget([
++                        'express_token',
++                        'express_user',
++                    ]);
++
++                    return null;
++                }
++
++                $user = new User();
++
++$user->forceFill([
++    'id' => $apiUser['id'],
++    'name' => $apiUser['name'] ?? ($sessionUser['name'] ?? ''),
++    'email' => $apiUser['email'],
++    'role' => $apiUser['role'],
++'admin_type' => $apiUser['admin_type']
++    ?? ($sessionUser['admin_type'] ?? null),
++    'nomor_hp' => $apiUser['nomor_hp']
++        ?? ($sessionUser['nomor_hp'] ?? null),
++'foto_profil' => $apiUser['foto_profil']
++    ?? ($sessionUser['foto_profil'] ?? null),
++'foto_profil_url' => $apiUser['foto_profil_url']
++    ?? ($sessionUser['foto_profil_url'] ?? null),
++    'status_akun' => 'aktif',
++]);
++
++                return $user;
++            } catch (\Throwable $e) {
++                report($e);
++
++                return null;
++            }
++        });
+     }
+-}
++}
+\ No newline at end of file
+diff --git a/bootstrap/app.php b/bootstrap/app.php
+index 7638949..3751191 100644
+--- a/bootstrap/app.php
++++ b/bootstrap/app.php
+@@ -12,9 +12,10 @@
+         health: '/up',
+     )
+     ->withMiddleware(function (Middleware $middleware): void {
+-        $middleware->alias([
+-            'role' => \App\Http\Middleware\EnsureRole::class,
+-        ]);
++$middleware->alias([
++    'role' => \App\Http\Middleware\EnsureRole::class,
++    'admin.type' => \App\Http\Middleware\EnsureAdminType::class,
++]);
+     })
+     ->withExceptions(function (Exceptions $exceptions): void {
+         $exceptions->shouldRenderJsonWhen(
+diff --git a/config/auth.php b/config/auth.php
+index d7568ff..7979001 100644
+--- a/config/auth.php
++++ b/config/auth.php
+@@ -37,12 +37,12 @@
+     |
+     */
+ 
+-    'guards' => [
+-        'web' => [
+-            'driver' => 'session',
+-            'provider' => 'users',
+-        ],
++'guards' => [
++    'web' => [
++        'driver' => 'express-session',
++        'provider' => 'users',
+     ],
++],
+ 
+     /*
+     |--------------------------------------------------------------------------
+diff --git a/config/services.php b/config/services.php
+index ec226a4..7f5600d 100644
+--- a/config/services.php
++++ b/config/services.php
+@@ -1,3 +1,4 @@
++
+ <?php
+ 
+ return [
+@@ -8,9 +9,8 @@
+     |--------------------------------------------------------------------------
+     |
+     | This file is for storing the credentials for third party services such
+-    | as Resend, Postmark, AWS, and more. This file provides the de facto
+-    | location for this type of information, allowing packages to have
+-    | a conventional file to locate the various service credentials.
++    | as Resend, Postmark, AWS, and more. Laravel menggunakan file ini untuk
++    | menyimpan konfigurasi layanan eksternal.
+     |
+     */
+ 
+@@ -35,4 +35,18 @@
+         ],
+     ],
+ 
++    /*
++    |--------------------------------------------------------------------------
++    | Express API KosPoint
++    |--------------------------------------------------------------------------
++    |
++    | Konfigurasi untuk menghubungkan Laravel dengan backend Express API.
++    |
++    */
++
++    'express_api' => [
++        'base_url' => env('EXPRESS_API_BASE_URL', 'http://localhost:3000'),
++        'timeout' => (int) env('EXPRESS_API_TIMEOUT', 15),
++    ],
++
+ ];
+diff --git a/database/seeders/BookingSewaSeeder.php b/database/seeders/BookingSewaSeeder.php
+index 2b3d303..2ccf22a 100644
+--- a/database/seeders/BookingSewaSeeder.php
++++ b/database/seeders/BookingSewaSeeder.php
+@@ -12,13 +12,8 @@ public function run(): void
+     {
+         $now = now();
+ 
+-        // ===== Akun =====
++        // ===== Akun Pencari Contoh =====
+         $akun = [
+-            [
+-                'name' => 'Pemilik Contoh',
+-                'email' => 'pemilik.contoh@kospoint.test',
+-                'role' => 'pemilik',
+-            ],
+             [
+                 'name' => 'Pencari Contoh',
+                 'email' => 'pencari.contoh@kospoint.test',
+@@ -44,10 +39,6 @@ public function run(): void
+             ]);
+         }
+ 
+-        $idPemilik = DB::table('users')
+-            ->where('email', 'pemilik.contoh@kospoint.test')
+-            ->value('id');
+-
+         $idPencari = DB::table('users')
+             ->where('email', 'pencari.contoh@kospoint.test')
+             ->value('id');
+@@ -56,70 +47,36 @@ public function run(): void
+             ->where('email', 'pencari2.contoh@kospoint.test')
+             ->value('id');
+ 
+-        if (!$idPemilik || !$idPencari || !$idPencari2) {
+-            throw new \RuntimeException('Akun contoh tidak berhasil ditemukan.');
++        if (!$idPencari || !$idPencari2) {
++            throw new \RuntimeException('Akun pencari contoh tidak berhasil ditemukan.');
+         }
+ 
+-        // ===== Kos =====
+-$idKos = DB::table('kos')
+-    ->where('id_pemilik', $idPemilik)
+-    ->where('nama_kos', 'Kos Contoh Booking')
+-    ->value('id');
+-
+-if (!$idKos) {
+-    $idKos = DB::table('kos')->insertGetId([
+-        'id_pemilik' => $idPemilik,
+-        'nama_kos' => 'Kos Contoh Booking',
+-        'jenis_kos' => 'campur',
+-        'alamat' => 'Jl. Contoh No. 1, Jember',
+-        'deskripsi' => 'Data contoh untuk tes modul booking dan sewa.',
+-        'status_kos' => 'aktif',
+-        'created_at' => $now,
+-        'updated_at' => $now,
+-    ]);
+-}
+-        $idKos = DB::table('kos')
+-            ->where('id_pemilik', $idPemilik)
+-            ->where('nama_kos', 'Kos Contoh Booking')
+-            ->value('id');
+-
+-        // ===== Kamar =====
+-        $kamar = [
+-            ['K-101', 'tersedia'],
+-            ['K-102', 'tersedia'],
+-            ['K-103', 'tersedia'],
+-            ['K-104', 'terisi'],
+-        ];
+-
+-        foreach ($kamar as [$nomor, $status]) {
+-            DB::table('kamar_kos')->insertOrIgnore([
+-                'id_kos' => $idKos,
+-                'nomor_kamar' => $nomor,
+-                'nama_kamar' => 'Kamar ' . $nomor,
+-                'harga_per_bulan' => 800000,
+-                'uang_jaminan' => 200000,
+-                'jenis_kamar_mandi' => 'dalam',
+-                'status_kamar' => $status,
+-                'created_at' => $now,
+-                'updated_at' => $now,
+-            ]);
++        // ===== Ambil Data Kamar dari KosSeeder =====
++        // Kamar untuk booking menunggu (Kamar 104 - Kos Putri Melati)
++        $kamar104 = DB::table('kamar_kos')
++            ->join('kos', 'kamar_kos.id_kos', '=', 'kos.id')
++            ->where('kos.nama_kos', 'Kos Putri Melati')
++            ->where('kamar_kos.nomor_kamar', '104')
++            ->select('kamar_kos.*')
++            ->first();
++
++        // Kamar untuk sewa aktif (Kamar 01 - Kos Putra Gandrung)
++        $kamar01 = DB::table('kamar_kos')
++            ->join('kos', 'kamar_kos.id_kos', '=', 'kos.id')
++            ->where('kos.nama_kos', 'Kos Putra Gandrung')
++            ->where('kamar_kos.nomor_kamar', '01')
++            ->select('kamar_kos.*')
++            ->first();
++
++        if (!$kamar104 || !$kamar01) {
++            throw new \RuntimeException('Data kamar dari KosSeeder tidak ditemukan. Pastikan KosSeeder sudah dijalankan.');
+         }
+ 
+-        $k101 = DB::table('kamar_kos')
+-            ->where('id_kos', $idKos)
+-            ->where('nomor_kamar', 'K-101')
+-            ->value('id');
+-
+-        $k104 = DB::table('kamar_kos')
+-            ->where('id_kos', $idKos)
+-            ->where('nomor_kamar', 'K-104')
+-            ->value('id');
+-
+-        // ===== Booking menunggu (K-101) =====
+-        if (!DB::table('bookings')->where('id_kamar', $k101)->exists()) {
++        // ===== Booking menunggu (Kamar 104 - Kos Putri Melati) =====
++        if (!DB::table('bookings')->where('id_kamar', $kamar104->id)->exists()) {
+             DB::table('bookings')->insert([
+                 'id_pencari' => $idPencari,
+-                'id_kamar' => $k101,
++                'id_kamar' => $kamar104->id,
+                 'tanggal_booking' => $now,
+                 'tanggal_masuk_rencana' => $now->copy()->addDays(7)->toDateString(),
+                 'lama_sewa_bulan' => 6,
+@@ -130,17 +87,17 @@ public function run(): void
+             ]);
+ 
+             DB::table('kamar_kos')
+-                ->where('id', $k101)
++                ->where('id', $kamar104->id)
+                 ->update(['status_kamar' => 'dipesan']);
+         }
+ 
+-        // ===== Booking diterima + sewa aktif (K-104) =====
+-        if (!DB::table('bookings')->where('id_kamar', $k104)->exists()) {
++        // ===== Booking diterima + sewa aktif (Kamar 01 - Kos Putra Gandrung) =====
++        if (!DB::table('bookings')->where('id_kamar', $kamar01->id)->exists()) {
+             $mulai = $now->copy()->subMonth();
+ 
+             $idBooking = DB::table('bookings')->insertGetId([
+                 'id_pencari' => $idPencari2,
+-                'id_kamar' => $k104,
++                'id_kamar' => $kamar01->id,
+                 'tanggal_booking' => $mulai->copy()->subDays(3),
+                 'tanggal_masuk_rencana' => $mulai->toDateString(),
+                 'lama_sewa_bulan' => 12,
+@@ -154,16 +111,20 @@ public function run(): void
+             DB::table('rentals')->insertOrIgnore([
+                 'id_booking' => $idBooking,
+                 'id_pencari' => $idPencari2,
+-                'id_kamar' => $k104,
++                'id_kamar' => $kamar01->id,
+                 'tanggal_mulai' => $mulai->toDateString(),
+                 'tanggal_selesai' => $mulai->copy()->addMonths(12)->toDateString(),
+-                'harga_per_bulan' => 800000,
+-                'uang_jaminan' => 200000,
++                'harga_per_bulan' => $kamar01->harga_per_bulan,
++                'uang_jaminan' => $kamar01->uang_jaminan,
+                 'status_sewa' => 'aktif',
+                 'status_perpanjangan' => 'tidak_ada',
+                 'created_at' => $now,
+                 'updated_at' => $now,
+             ]);
++
++            DB::table('kamar_kos')
++                ->where('id', $kamar01->id)
++                ->update(['status_kamar' => 'terisi']);
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/database/seeders/KosSeeder.php b/database/seeders/KosSeeder.php
+index 0a250c1..583cffd 100644
+--- a/database/seeders/KosSeeder.php
++++ b/database/seeders/KosSeeder.php
+@@ -13,8 +13,6 @@ public function run(): void
+         $pemilik1 = User::where('email', 'pemilik@kospoint.test')->firstOrFail();
+         $pemilik2 = User::where('email', 'pemilik2@kospoint.test')->firstOrFail();
+ 
+-        // [pemilik, nama, jenis, alamat, deskripsi, aturan, wa, lat, lng, status, kamar]
+-        // kamar: [nomor, nama, harga, jaminan, kamar mandi, status]
+         $daftar = [
+             [
+                 $pemilik1, 'Kos Putri Melati', 'putri',
+@@ -48,8 +46,7 @@ public function run(): void
+                 $pemilik1, 'Kos Campur Asri', 'campur',
+                 'Jalan Ahmad Yani No. 3, Banyuwangi',
+                 'Kos baru, masih dalam persiapan.',
+-                null, '08123456781', null, null, 'draft',
+-                [],
++                null, '08123456781', null, null, 'draft', [],
+             ],
+             [
+                 $pemilik2, 'Kos Putra Gandrung', 'putra',
+@@ -74,9 +71,15 @@ public function run(): void
+             ],
+         ];
+ 
+-        foreach ($daftar as [$pemilik, $nama, $jenis, $alamat, $deskripsi, $aturan, $wa, $lat, $lng, $status, $kamar]) {
+-            $kos = Kos::updateOrCreate(
+-                ['id_pemilik' => $pemilik->id, 'nama_kos' => $nama],
++        foreach ($daftar as [
++            $pemilik, $nama, $jenis, $alamat, $deskripsi,
++            $aturan, $wa, $lat, $lng, $status, $kamar
++        ]) {
++            $kos = Kos::withTrashed()->firstOrCreate(
++                [
++                    'id_pemilik' => $pemilik->id,
++                    'nama_kos' => $nama,
++                ],
+                 [
+                     'jenis_kos' => $jenis,
+                     'alamat' => $alamat,
+@@ -89,8 +92,15 @@ public function run(): void
+                 ]
+             );
+ 
+-            foreach ($kamar as [$nomor, $namaKamar, $harga, $jaminan, $mandi, $statusKamar]) {
+-                $kos->kamar()->updateOrCreate(
++            // Kos demo yang ditemukan dalam kondisi terhapus dipulihkan.
++            if ($kos->trashed()) {
++                $kos->restore();
++            }
++
++            foreach ($kamar as [
++                $nomor, $namaKamar, $harga, $jaminan, $mandi, $statusKamar
++            ]) {
++                $kos->kamar()->firstOrCreate(
+                     ['nomor_kamar' => $nomor],
+                     [
+                         'nama_kamar' => $namaKamar,
+diff --git a/resources/views/admin/dashboard.blade.php b/resources/views/admin/dashboard.blade.php
+index ba30da8..bd40c3b 100644
+--- a/resources/views/admin/dashboard.blade.php
++++ b/resources/views/admin/dashboard.blade.php
+@@ -6,148 +6,87 @@
+ @section('content')
+ <div class="space-y-5">
+ 
+-    {{-- HEADER --}}
+-    <section class="kp-kartu flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+-        <div>
+-            <p class="kp-lencana">Panel Admin</p>
+-            <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
+-                Selamat datang, {{ auth()->user()->name }}
+-            </h1>
+-            <p class="mt-1 text-slate-600">
+-                Pantau aktivitas pengguna, kos, kamar, booking, dan sewa di KOSPOINT.
+-            </p>
+-        </div>
+-        <div class="flex flex-wrap gap-2">
+-            <a href="{{ route('admin.pengguna.create') }}" class="kp-tombol">+ Tambah Pengguna</a>
+-            <a href="{{ route('admin.kos.create') }}" class="kp-tombol-sekunder">+ Tambah Kos</a>
+-        </div>
+-    </section>
++{{-- HEADER --}}
++<section class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
++    <div>
++        <p class="text-sm font-semibold text-brand-700">
++            Panel Admin
++        </p>
++
++        <h1 class="mt-1 text-2xl font-bold text-slate-900">
++            Selamat datang, {{ auth()->user()->name }}
++        </h1>
++
++        <p class="mt-1 text-sm text-slate-500">
++            Kelola dan pantau seluruh data KOSPOINT melalui halaman ini.
++        </p>
++    </div>
++</section>
+ 
+-    {{-- STATISTIK PENGGUNA --}}
++    {{-- RINGKASAN --}}
+     <section>
+-        <h2 class="mb-3 font-bold text-slate-900">Statistik Pengguna</h2>
+-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+-            @foreach ([
+-                ['Total Pengguna', $totalPengguna, 'Seluruh akun'],
+-                ['Pemilik Kos', $totalPemilik, 'Akun pemilik'],
+-                ['Pencari Kos', $totalPencari, 'Akun pencari'],
+-                ['Akun Nonaktif', $akunNonaktif, 'Perlu diperhatikan'],
+-            ] as [$judul, $jumlah, $keterangan])
+-                <div class="kp-kartu p-4">
+-                    <p class="text-sm text-slate-500">{{ $judul }}</p>
+-                    <p class="mt-2 text-3xl font-extrabold text-slate-900">
+-                        {{ number_format($jumlah, 0, ',', '.') }}
+-                    </p>
+-                    <p class="mt-1 text-xs text-slate-500">{{ $keterangan }}</p>
+-                </div>
+-            @endforeach
+-        </div>
+-    </section>
++        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+ 
+-    {{-- STATISTIK KOS DAN KAMAR --}}
+-    <section>
+-        <h2 class="mb-3 font-bold text-slate-900">Statistik Kos dan Kamar</h2>
+-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+-            <div class="kp-kartu p-4">
+-                <p class="text-sm text-slate-500">Total Kos</p>
+-                <p class="mt-2 text-3xl font-extrabold text-slate-900">{{ $totalKos }}</p>
+-                <p class="mt-1 text-xs text-slate-500">Semua data kos</p>
+-            </div>
+-            <div class="kp-kartu p-4">
+-                <p class="text-sm text-slate-500">Kos Aktif</p>
+-                <p class="mt-2 text-3xl font-extrabold text-emerald-700">
+-                    {{ $kosPerStatus['aktif'] ?? 0 }}
++            <div class="kp-kartu p-5">
++                <p class="text-sm font-medium text-slate-500">Total Pengguna</p>
++                <p class="mt-2 text-3xl font-bold text-slate-900">
++                    {{ number_format($totalPengguna, 0, ',', '.') }}
+                 </p>
+-                <p class="mt-1 text-xs text-slate-500">Sudah dipublikasikan</p>
++                <p class="mt-1 text-xs text-slate-500">Seluruh akun terdaftar</p>
+             </div>
+-            <div class="kp-kartu p-4">
+-                <p class="text-sm text-slate-500">Kos Draft</p>
+-                <p class="mt-2 text-3xl font-extrabold text-amber-600">
+-                    {{ $kosPerStatus['draft'] ?? 0 }}
++
++            <div class="kp-kartu p-5">
++                <p class="text-sm font-medium text-slate-500">Total Kos</p>
++                <p class="mt-2 text-3xl font-bold text-slate-900">
++                    {{ number_format($totalKos, 0, ',', '.') }}
+                 </p>
+-                <p class="mt-1 text-xs text-slate-500">Belum dipublikasikan</p>
++                <p class="mt-1 text-xs text-slate-500">Seluruh data kos</p>
+             </div>
+-            <div class="kp-kartu p-4">
+-                <p class="text-sm text-slate-500">Total Kamar</p>
+-                <p class="mt-2 text-3xl font-extrabold text-slate-900">{{ $totalKamar }}</p>
++
++            <div class="kp-kartu p-5">
++                <p class="text-sm font-medium text-slate-500">Total Kamar</p>
++                <p class="mt-2 text-3xl font-bold text-slate-900">
++                    {{ number_format($totalKamar, 0, ',', '.') }}
++                </p>
+                 <p class="mt-1 text-xs text-slate-500">Seluruh kamar terdaftar</p>
+             </div>
++
+         </div>
+     </section>
+ 
+-    {{-- STATUS AKUN DAN KAMAR --}}
+-    <div class="grid gap-4 lg:grid-cols-2">
+-        <section class="kp-kartu p-5">
+-            <h2 class="font-bold text-slate-900">Status Akun Pengguna</h2>
+-            <div class="mt-4 space-y-4">
+-                <div>
+-                    <div class="mb-1 flex justify-between text-sm">
+-                        <span class="text-slate-600">Aktif</span>
+-                        <strong>{{ $akunAktif }}</strong>
+-                    </div>
+-                    <div class="h-2 overflow-hidden rounded-full bg-slate-100">
+-                        <div class="h-full rounded-full bg-emerald-500"
+-                             style="width: {{ $totalPengguna > 0 ? ($akunAktif / $totalPengguna) * 100 : 0 }}%">
+-                        </div>
+-                    </div>
+-                </div>
+-                <div>
+-                    <div class="mb-1 flex justify-between text-sm">
+-                        <span class="text-slate-600">Nonaktif</span>
+-                        <strong>{{ $akunNonaktif }}</strong>
+-                    </div>
+-                    <div class="h-2 overflow-hidden rounded-full bg-slate-100">
+-                        <div class="h-full rounded-full bg-red-500"
+-                             style="width: {{ $totalPengguna > 0 ? ($akunNonaktif / $totalPengguna) * 100 : 0 }}%">
+-                        </div>
+-                    </div>
+-                </div>
+-            </div>
+-        </section>
+-
+-        <section class="kp-kartu p-5">
+-            <h2 class="font-bold text-slate-900">Status Kamar</h2>
+-            <div class="mt-4 grid grid-cols-2 gap-3">
+-                @foreach ([
+-                    ['Tersedia', 'tersedia'],
+-                    ['Dipesan', 'dipesan'],
+-                    ['Terisi', 'terisi'],
+-                    ['Nonaktif', 'nonaktif'],
+-                ] as [$label, $status])
+-                    <div class="rounded-xl bg-surface p-3">
+-                        <p class="text-sm text-slate-500">{{ $label }}</p>
+-                        <p class="mt-1 text-2xl font-bold text-slate-900">
+-                            {{ $kamarPerStatus[$status] ?? 0 }}
+-                        </p>
+-                    </div>
+-                @endforeach
+-            </div>
+-        </section>
+-    </div>
+-
+     {{-- PENGGUNA TERBARU --}}
+     <section class="kp-kartu p-5">
+-        <div class="flex items-center justify-between gap-2">
++        <div class="flex items-center justify-between gap-3">
+             <div>
+                 <h2 class="font-bold text-slate-900">Pengguna Terbaru</h2>
+-                <p class="text-xs text-slate-500">Akun yang terakhir terdaftar</p>
++                <p class="mt-1 text-xs text-slate-500">
++                    Akun yang terakhir terdaftar
++                </p>
+             </div>
++
+             <a href="{{ route('admin.pengguna.index') }}"
+                class="text-sm font-semibold text-brand-700 hover:text-brand-800">
+                 Lihat semua
+             </a>
+         </div>
+ 
+-        <div class="mt-3 divide-y divide-slate-100">
++        <div class="mt-4 divide-y divide-slate-100">
+             @forelse ($penggunaTerbaru as $u)
+                 <div class="flex items-center justify-between gap-3 py-3">
+                     <div class="min-w-0">
+-                        <p class="truncate font-semibold text-slate-900">{{ $u->name }}</p>
+-                        <p class="truncate text-xs text-slate-500">{{ $u->email }}</p>
++                        <p class="truncate text-sm font-semibold text-slate-900">
++                            {{ $u->name }}
++                        </p>
++                        <p class="truncate text-xs text-slate-500">
++                            {{ $u->email }}
++                        </p>
+                     </div>
++
+                     <div class="shrink-0 text-right">
+                         @include('partials.status', ['nilai' => $u->role])
+-                        <p class="mt-1 text-xs text-slate-500">{{ $u->status_akun }}</p>
++                        <p class="mt-1 text-xs text-slate-500">
++                            {{ $u->status_akun }}
++                        </p>
+                     </div>
+                 </div>
+             @empty
+@@ -160,31 +99,38 @@ class="text-sm font-semibold text-brand-700 hover:text-brand-800">
+ 
+     {{-- KOS TERBARU --}}
+     <section class="kp-kartu p-5">
+-        <div class="flex items-center justify-between gap-2">
++        <div class="flex items-center justify-between gap-3">
+             <div>
+                 <h2 class="font-bold text-slate-900">Kos Terbaru</h2>
+-                <p class="text-xs text-slate-500">Data kos yang terakhir ditambahkan</p>
++                <p class="mt-1 text-xs text-slate-500">
++                    Data kos yang terakhir ditambahkan
++                </p>
+             </div>
++
+             <a href="{{ route('admin.kos.index') }}"
+                class="text-sm font-semibold text-brand-700 hover:text-brand-800">
+                 Lihat semua
+             </a>
+         </div>
+ 
+-        <div class="mt-3 divide-y divide-slate-100">
++        <div class="mt-4 divide-y divide-slate-100">
+             @forelse ($kosTerbaru as $kos)
+                 <div class="flex items-center justify-between gap-3 py-3">
+                     <div class="min-w-0">
+                         <a href="{{ route('admin.kos.show', $kos->id) }}"
+-                           class="block truncate font-semibold text-slate-900 hover:text-brand-700">
++                           class="block truncate text-sm font-semibold text-slate-900 hover:text-brand-700">
+                             {{ $kos->nama_kos }}
+                         </a>
+-                        <p class="truncate text-xs text-slate-500">
++
++                        <p class="mt-1 truncate text-xs text-slate-500">
+                             Pemilik: {{ $kos->pemilik?->name ?? '-' }}
+                             ┬╖ {{ $kos->kamar_count }} kamar
+                         </p>
+                     </div>
+-                    @include('partials.status', ['nilai' => $kos->status_kos])
++
++                    <div class="shrink-0">
++                        @include('partials.status', ['nilai' => $kos->status_kos])
++                    </div>
+                 </div>
+             @empty
+                 <p class="py-6 text-center text-sm text-slate-500">
+@@ -194,134 +140,5 @@ class="block truncate font-semibold text-slate-900 hover:text-brand-700">
+         </div>
+     </section>
+ 
+-    {{-- MONITORING BOOKING --}}
+-    <section class="kp-kartu p-5">
+-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+-            <div>
+-                <h2 class="text-lg font-bold text-slate-900">Monitoring Booking</h2>
+-                <p class="text-sm text-slate-500">Ringkasan dan aktivitas booking seluruh pengguna.</p>
+-            </div>
+-            <p class="text-2xl font-extrabold text-brand-700">{{ $totalBooking }} Booking</p>
+-        </div>
+-
+-        <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+-            @foreach (['menunggu' => 'Menunggu', 'diterima' => 'Diterima', 'ditolak' => 'Ditolak', 'dibatalkan' => 'Dibatalkan'] as $status => $label)
+-                <div class="rounded-xl bg-slate-50 p-3">
+-                    <p class="text-sm text-slate-500">{{ $label }}</p>
+-                    <p class="mt-1 text-2xl font-bold text-slate-900">
+-                        {{ $bookingPerStatus[$status] ?? 0 }}
+-                    </p>
+-                </div>
+-            @endforeach
+-        </div>
+-
+-        <h3 class="mt-5 font-bold text-slate-900">Booking Terbaru</h3>
+-        <div class="mt-2 overflow-x-auto">
+-            <table class="w-full text-left text-sm">
+-                <thead class="border-b text-slate-500">
+-                    <tr>
+-                        <th class="py-2 pr-3">Pencari</th>
+-                        <th class="py-2 pr-3">Kos / Kamar</th>
+-                        <th class="py-2 pr-3">Tanggal Masuk</th>
+-                        <th class="py-2">Status</th>
+-                    </tr>
+-                </thead>
+-                <tbody class="divide-y divide-slate-100">
+-                    @forelse ($bookingTerbaru as $booking)
+-                        <tr>
+-                            <td class="py-3 pr-3">{{ $booking->pencari?->name ?? '-' }}</td>
+-                            <td class="py-3 pr-3">
+-                                {{ $booking->kamar?->kos?->nama_kos ?? '-' }}
+-                                <span class="block text-xs text-slate-500">
+-                                    {{ $booking->kamar?->nomor_kamar ?? '-' }}
+-                                </span>
+-                            </td>
+-                            <td class="py-3 pr-3">
+-                                {{ $booking->tanggal_masuk_rencana?->format('d-m-Y') ?? '-' }}
+-                            </td>
+-                            <td class="py-3">
+-                                @include('partials.status', ['nilai' => $booking->status_booking])
+-                            </td>
+-                        </tr>
+-                    @empty
+-                        <tr>
+-                            <td colspan="4" class="py-5 text-center text-slate-500">
+-                                Belum ada booking.
+-                            </td>
+-                        </tr>
+-                    @endforelse
+-                </tbody>
+-            </table>
+-        </div>
+-    </section>
+-
+-    {{-- MONITORING SEWA --}}
+-    <section class="kp-kartu p-5">
+-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+-            <div>
+-                <h2 class="text-lg font-bold text-slate-900">Monitoring Sewa</h2>
+-                <p class="text-sm text-slate-500">Ringkasan dan aktivitas sewa seluruh pengguna.</p>
+-            </div>
+-            <p class="text-2xl font-extrabold text-brand-700">{{ $totalRental }} Sewa</p>
+-        </div>
+-
+-        <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+-            @foreach (['aktif' => 'Aktif', 'selesai' => 'Selesai', 'dibatalkan' => 'Dibatalkan'] as $status => $label)
+-                <div class="rounded-xl bg-slate-50 p-3">
+-                    <p class="text-sm text-slate-500">{{ $label }}</p>
+-                    <p class="mt-1 text-2xl font-bold text-slate-900">
+-                        {{ $rentalPerStatus[$status] ?? 0 }}
+-                    </p>
+-                </div>
+-            @endforeach
+-        </div>
+-
+-        <h3 class="mt-5 font-bold text-slate-900">Sewa Terbaru</h3>
+-        <div class="mt-2 overflow-x-auto">
+-            <table class="w-full text-left text-sm">
+-                <thead class="border-b text-slate-500">
+-                    <tr>
+-                        <th class="py-2 pr-3">Pencari</th>
+-                        <th class="py-2 pr-3">Kos / Kamar</th>
+-                        <th class="py-2 pr-3">Periode Sewa</th>
+-                        <th class="py-2 pr-3">Status Sewa</th>
+-                        <th class="py-2">Perpanjangan</th>
+-                    </tr>
+-                </thead>
+-                <tbody class="divide-y divide-slate-100">
+-                    @forelse ($rentalTerbaru as $rental)
+-                        <tr>
+-                            <td class="py-3 pr-3">{{ $rental->pencari?->name ?? '-' }}</td>
+-                            <td class="py-3 pr-3">
+-                                {{ $rental->kamar?->kos?->nama_kos ?? '-' }}
+-                                <span class="block text-xs text-slate-500">
+-                                    {{ $rental->kamar?->nomor_kamar ?? '-' }}
+-                                </span>
+-                            </td>
+-                            <td class="py-3 pr-3 whitespace-nowrap">
+-                                {{ $rental->tanggal_mulai?->format('d-m-Y') ?? '-' }}
+-                                <span class="block text-xs text-slate-500">
+-                                    s.d. {{ $rental->tanggal_selesai?->format('d-m-Y') ?? '-' }}
+-                                </span>
+-                            </td>
+-                            <td class="py-3 pr-3">
+-                                @include('partials.status', ['nilai' => $rental->status_sewa])
+-                            </td>
+-                            <td class="py-3">
+-                                @include('partials.status', ['nilai' => $rental->status_perpanjangan ?? '-'])
+-                            </td>
+-                        </tr>
+-                    @empty
+-                        <tr>
+-                            <td colspan="5" class="py-5 text-center text-slate-500">
+-                                Belum ada data sewa.
+-                            </td>
+-                        </tr>
+-                    @endforelse
+-                </tbody>
+-            </table>
+-        </div>
+-    </section>
+-
+ </div>
+-@endsection
++@endsection
+\ No newline at end of file
+diff --git a/resources/views/admin/payments/index.blade.php b/resources/views/admin/payments/index.blade.php
+index a82e7b0..2d92d13 100644
+--- a/resources/views/admin/payments/index.blade.php
++++ b/resources/views/admin/payments/index.blade.php
+@@ -1,200 +1,139 @@
+-<!DOCTYPE html>
+-<html lang="id">
+-<head>
+-    <meta charset="UTF-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>Kelola Pembayaran - KosPoint</title>
+-    <style>
+-        * { box-sizing: border-box; }
+-
+-        body {
+-            font-family: Arial, sans-serif;
+-            background: #f0fdf4;
+-            color: #1f2937;
+-            padding: 25px;
+-        }
+-
+-        .container { max-width: 1250px; margin: auto; }
+-        h2 { color: #166534; }
+-
+-        .table-wrapper {
+-            background: white;
+-            border-radius: 10px;
+-            padding: 18px;
+-            overflow-x: auto;
+-        }
+-
+-        table {
+-            width: 100%;
+-            border-collapse: collapse;
+-            min-width: 1050px;
+-        }
+-
+-        th, td {
+-            padding: 12px;
+-            border-bottom: 1px solid #e5e7eb;
+-            text-align: left;
+-            vertical-align: top;
+-        }
+-
+-        th { background: #dcfce7; color: #166534; }
+-
+-        .status {
+-            display: inline-block;
+-            padding: 6px 10px;
+-            border-radius: 20px;
+-            font-size: 12px;
+-            font-weight: bold;
+-        }
+-
+-        .menunggu { background: #fef3c7; color: #92400e; }
+-        .diverifikasi { background: #dcfce7; color: #166534; }
+-        .ditolak { background: #fee2e2; color: #991b1b; }
+-
+-        .bukti { color: #15803d; }
+-
+-        .pesan {
+-            background: #dcfce7;
+-            color: #166534;
+-            padding: 12px;
+-            border-radius: 7px;
+-            margin-bottom: 15px;
+-        }
+-
+-        .error {
+-            background: #fee2e2;
+-            color: #991b1b;
+-            padding: 12px;
+-            border-radius: 7px;
+-            margin-bottom: 15px;
+-        }
+-
+-        .btn {
+-            border: none;
+-            border-radius: 5px;
+-            padding: 9px 12px;
+-            color: white;
+-            cursor: pointer;
+-            margin: 3px 0;
+-        }
+-
+-        .setujui { background: #15803d; }
+-        .tolak { background: #dc2626; }
+-
+-        .catatan {
+-            width: 170px;
+-            padding: 8px;
+-            border: 1px solid #d1d5db;
+-            border-radius: 5px;
+-            margin: 5px 0;
+-        }
+-
+-        .kosong { text-align: center; padding: 25px; }
+-    </style>
+-</head>
+-<body>
+-<div class="container">
+-
+-    <h2>Kelola Pembayaran</h2>
+-    <p>Periksa bukti pembayaran dan lakukan verifikasi pembayaran pencari.</p>
+-
+-    @if (session('success'))
+-        <div class="pesan">{{ session('success') }}</div>
+-    @endif
++@extends('layouts.dashboard')
++
++@section('title', 'Kelola Pembayaran - KOSPOINT')
++
++@section('content')
++<div class="space-y-5">
++
++    <x-halaman-judul
++        judul="Kelola Pembayaran"
++        sub="Periksa bukti pembayaran dan lakukan verifikasi pembayaran pencari."
++    />
+ 
+-    @if ($errors->any())
+-        <div class="error">
+-            @foreach ($errors->all() as $error)
+-                <p>{{ $error }}</p>
+-            @endforeach
++    <section class="kp-kartu overflow-hidden">
++        <div class="border-b border-slate-100 p-5">
++            <h2 class="font-bold text-slate-900">Daftar Pembayaran</h2>
++            <p class="mt-1 text-sm text-slate-500">
++                Seluruh transaksi pembayaran sewa KOSPOINT.
++            </p>
+         </div>
+-    @endif
+ 
+-    <div class="table-wrapper">
+-        @if ($payments->isEmpty())
+-            <div class="kosong">Belum ada data pembayaran.</div>
+-        @else
+-            <table>
+-                <thead>
++        <div class="overflow-x-auto">
++            <table class="w-full min-w-[1050px] text-left text-sm">
++                <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                     <tr>
+-                        <th>No.</th>
+-                        <th>Pencari</th>
+-                        <th>Sewa</th>
+-                        <th>Periode Tagihan</th>
+-                        <th>Total</th>
+-                        <th>Metode</th>
+-                        <th>Bukti</th>
+-                        <th>Status</th>
+-                        <th>Catatan</th>
+-                        <th>Aksi</th>
++                        <th class="px-4 py-3">No.</th>
++                        <th class="px-4 py-3">Pencari</th>
++                        <th class="px-4 py-3">ID Sewa</th>
++                        <th class="px-4 py-3">Periode Tagihan</th>
++                        <th class="px-4 py-3">Total</th>
++                        <th class="px-4 py-3">Metode</th>
++                        <th class="px-4 py-3">Bukti</th>
++                        <th class="px-4 py-3">Status</th>
++                        <th class="px-4 py-3">Catatan</th>
++                        <th class="px-4 py-3">Aksi</th>
+                     </tr>
+                 </thead>
+-                <tbody>
+-                    @foreach ($payments as $payment)
+-                        <tr>
+-                            <td>{{ $loop->iteration }}</td>
+-                            <td>{{ $payment->pencari->name ?? '-' }}</td>
+-                            <td>#{{ $payment->id_sewa }}</td>
+-                            <td>
+-                                {{ \Carbon\Carbon::parse($payment->bulan_pembayaran)->translatedFormat('d F Y') }}
++
++                <tbody class="divide-y divide-slate-100">
++                    @forelse ($payments as $payment)
++                        <tr class="align-top hover:bg-slate-50/70">
++                            <td class="px-4 py-4">{{ $loop->iteration }}</td>
++
++                            <td class="px-4 py-4 font-medium text-slate-900">
++                                {{ $payment->pencari->name ?? '-' }}
++                            </td>
++
++                            <td class="px-4 py-4">
++                                #{{ $payment->id_sewa }}
++                            </td>
++
++                            <td class="whitespace-nowrap px-4 py-4">
++                                {{ \Carbon\Carbon::parse($payment->bulan_pembayaran)->translatedFormat('d M Y') }}
+                             </td>
+-                            <td>
++
++                            <td class="whitespace-nowrap px-4 py-4 font-semibold text-slate-900">
+                                 Rp {{ number_format($payment->total_pembayaran, 0, ',', '.') }}
+                             </td>
+-                            <td>{{ $payment->metode_bayar }}</td>
+-                            <td>
++
++                            <td class="px-4 py-4">
++                                {{ $payment->metode_bayar }}
++                            </td>
++
++                            <td class="px-4 py-4">
+                                 @if ($payment->bukti_pembayaran)
+-                                    <a class="bukti"
+-                                       href="{{ asset('storage/' . $payment->bukti_pembayaran) }}"
+-                                       target="_blank">
++                                    <a href="{{ asset('storage/' . $payment->bukti_pembayaran) }}"
++                                       target="_blank"
++                                       rel="noopener noreferrer"
++                                       class="font-semibold text-brand-700 hover:text-brand-900">
+                                         Lihat Bukti
+                                     </a>
+                                 @else
+                                     -
+                                 @endif
+                             </td>
+-                            <td>
+-                                <span class="status {{ $payment->status_pembayaran }}">
+-                                    {{ ucfirst($payment->status_pembayaran) }}
+-                                </span>
++
++                            <td class="px-4 py-4">
++                                @include('partials.status', ['nilai' => $payment->status_pembayaran])
+                             </td>
+-                            <td>{{ $payment->catatan_pemeriksa ?? '-' }}</td>
+-                            <td>
+-                                @if ($payment->status_pembayaran === 'menunggu')
+-                                    <form action="{{ route('admin.payments.approve', $payment->id) }}"
+-                                          method="POST"
+-                                          onsubmit="return confirm('Setujui pembayaran ini?')">
+-                                        @csrf
+-                                        @method('PATCH')
+-                                        <button class="btn setujui" type="submit">
+-                                            Setujui
+-                                        </button>
+-                                    </form>
+-
+-                                    <form action="{{ route('admin.payments.reject', $payment->id) }}"
+-                                          method="POST"
+-                                          onsubmit="return confirm('Tolak pembayaran ini?')">
+-                                        @csrf
+-                                        @method('PATCH')
+-                                        <input class="catatan"
+-                                               type="text"
+-                                               name="catatan_pemeriksa"
+-                                               maxlength="1000"
+-                                               placeholder="Alasan penolakan">
+-                                        <button class="btn tolak" type="submit">
+-                                            Tolak
+-                                        </button>
+-                                    </form>
+-                                @else
+-                                    -
+-                                @endif
++
++                            <td class="px-4 py-4 text-slate-600">
++                                {{ $payment->catatan_pemeriksa ?? '-' }}
++                            </td>
++
++                           <td class="min-w-[190px] px-4 py-4">
++    @if (auth()->user()->role === 'admin' && auth()->user()->admin_type === 'admin2')
++        @if ($payment->status_pembayaran === 'menunggu')
++            <div class="flex flex-col gap-2">
++                <form action="{{ route('admin.payments.approve', $payment->id) }}"
++                      method="POST"
++                      onsubmit="return confirm('Setujui pembayaran ini?')">
++                    @csrf
++                    @method('PATCH')
++
++                    <button type="submit"
++                        class="w-full rounded-lg bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800">
++                        Setujui
++                    </button>
++                </form>
++
++                <form action="{{ route('admin.payments.reject', $payment->id) }}"
++                      method="POST"
++                      onsubmit="return confirm('Tolak pembayaran ini?')">
++                    @csrf
++                    @method('PATCH')
++
++                    <input type="text"
++                        name="catatan_pemeriksa"
++                        maxlength="1000"
++                        placeholder="Alasan penolakan"
++                        class="mb-2 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:border-brand-500 focus:outline-none">
++
++                    <button type="submit"
++                        class="w-full rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">
++                        Tolak
++                    </button>
++                </form>
++            </div>
++        @else
++            <span class="text-xs text-slate-400">Sudah diproses</span>
++        @endif
++    @else
++        <span class="text-xs text-slate-400">Hanya pemantauan</span>
++    @endif
++</td>
++                        </tr>
++                    @empty
++                        <tr>
++                            <td colspan="10" class="px-4 py-12 text-center text-slate-500">
++                                Belum ada data pembayaran.
+                             </td>
+                         </tr>
+-                    @endforeach
++                    @endforelse
+                 </tbody>
+             </table>
+-        @endif
+-    </div>
++        </div>
++    </section>
++
+ </div>
+-</body>
+-</html>
++@endsection
+diff --git a/resources/views/auth/login.blade.php b/resources/views/auth/login.blade.php
+index d1f195a..9836020 100644
+--- a/resources/views/auth/login.blade.php
++++ b/resources/views/auth/login.blade.php
+@@ -47,7 +47,14 @@ class="kp-input pl-11 pr-12">
+                 </div>
+             </div>
+ 
+-            <button class="kp-tombol w-full">Masuk</button>
++            <div class="flex justify-end">
++                <a href="{{ route('password.request') }}"
++                   class="text-sm font-semibold text-brand-700 hover:underline">
++                    Lupa Password?
++                </a>
++            </div>
++
++            <button type="submit" class="kp-tombol w-full">Masuk</button>
+         </form>
+ 
+         <p class="mt-5 text-center text-sm text-slate-600">
+diff --git a/resources/views/beranda.blade.php b/resources/views/beranda.blade.php
+index 189c0f3..1cf4147 100644
+--- a/resources/views/beranda.blade.php
++++ b/resources/views/beranda.blade.php
+@@ -12,23 +12,23 @@
+ {{-- HERO PENCARI --}}
+ @if ($pencariLogin)
+     <section class="bg-gradient-to-br from-emerald-50 via-white to-green-50">
+-        <div class="mx-auto max-w-6xl px-4 py-16 md:py-20">
+-            <span class="inline-flex rounded-full bg-green-100 px-4 py-2 text-sm font-semibold text-green-800">
++        <div class="mx-auto max-w-6xl px-4 py-10 md:py-20">
++            <span class="inline-flex rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800 md:px-4 md:py-2 md:text-sm">
+                 Selamat Datang di KOSPOINT
+             </span>
+ 
+-            <h1 class="mt-5 text-4xl font-extrabold leading-tight text-slate-900 md:text-5xl">
++            <h1 class="mt-4 text-3xl font-extrabold leading-tight text-slate-900 md:mt-5 md:text-5xl">
+                 Halo, {{ auth()->user()->name }}!
+                 <span class="text-green-700">Selamat Datang Kembali.</span>
+             </h1>
+ 
+-            <p class="mt-4 max-w-2xl leading-7 text-slate-600">
++            <p class="mt-3 max-w-2xl leading-7 md:mt-4 text-slate-600">
+                 Temukan hunian yang nyaman dan sesuai kebutuhanmu.
+                 Yuk, mulai jelajahi pilihan kos yang tersedia.
+             </p>
+ 
+             <a href="{{ route('cari-kos') }}"
+-               class="kp-tombol mt-7 inline-flex px-7 py-3">
++               class="kp-tombol mt-7 inline-flex px-5 py-2.5 md:px-7 md:py-3">
+                 Mulai Cari Kos ΓåÆ
+             </a>
+         </div>
+@@ -37,40 +37,40 @@ class="kp-tombol mt-7 inline-flex px-7 py-3">
+ {{-- HERO PENGUNJUNG --}}
+ @else
+     <section class="relative overflow-hidden bg-gradient-to-br from-emerald-50 via-white to-green-50">
+-        <div class="mx-auto max-w-6xl px-4 py-16 md:py-24">
++        <div class="mx-auto max-w-6xl px-4 py-10 md:py-24">
+             <div class="grid items-center gap-10 md:grid-cols-2">
+ 
+                 <div>
+-                    <span class="inline-flex rounded-full bg-green-100 px-4 py-2 text-sm font-semibold text-green-800">
++                    <span class="inline-flex rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800 md:px-4 md:py-2 md:text-sm">
+                         Temukan Hunian yang Tepat
+                     </span>
+ 
+-                    <h1 class="mt-5 text-4xl font-extrabold leading-tight tracking-tight text-slate-900 md:text-5xl">
++                    <h1 class="mt-4 text-3xl font-extrabold leading-tight tracking-tight text-slate-900 md:mt-5 md:text-5xl">
+                         Temukan Kos Nyaman,
+                         <span class="text-green-700">Tanpa Ribet.</span>
+                     </h1>
+ 
+-                    <p class="mt-5 max-w-lg leading-7 text-slate-600">
++                    <p class="mt-4 max-w-lg leading-7 md:mt-5 text-slate-600">
+                         Cari kos sesuai lokasi, kebutuhan, dan anggaranmu.
+                         Temukan informasi kos dengan lebih mudah bersama KOSPOINT.
+                     </p>
+ 
+ <div class="mt-7">
+     <a href="{{ route('cari-kos') }}"
+-       class="kp-tombol inline-flex px-7 py-3">
++       class="kp-tombol inline-flex px-5 py-2.5 md:px-7 md:py-3">
+         Mulai Cari Kos ΓåÆ
+     </a>
+ </div>
+ 
+-                    <div class="mt-7 flex flex-wrap gap-6 text-sm text-slate-600">
++                    <div class="mt-5 flex flex-wrap gap-3 md:mt-7 md:gap-6 text-sm text-slate-600">
+                         <span>Γ£ô Informasi jelas</span>
+                         <span>Γ£ô Harga transparan</span>
+                         <span>Γ£ô Mudah digunakan</span>
+                     </div>
+                 </div>
+ 
+-                <div class="rounded-3xl bg-green-100 p-7 md:p-10">
+-                    <div class="rounded-2xl bg-white p-7 shadow-sm">
++                <div class="rounded-2xl bg-green-100 p-4 md:rounded-3xl md:p-10">
++                    <div class="rounded-xl bg-white p-4 shadow-sm md:rounded-2xl md:p-7">
+                         <div class="flex items-center gap-3">
+                             @include('partials.logo-mark', [
+                                 'ukuran' => 'h-12 w-12 rounded-xl',
+@@ -87,11 +87,11 @@ class="kp-tombol inline-flex px-7 py-3">
+                             </div>
+                         </div>
+ 
+-                        <div class="mt-7 rounded-xl bg-green-50 p-5">
++                        <div class="mt-5 rounded-xl bg-green-50 p-4 md:mt-7 md:p-5">
+                             <p class="text-sm font-semibold text-green-800">
+                                 Cari tempat tinggalmu
+                             </p>
+-                            <p class="mt-2 text-2xl font-bold text-slate-900">
++                            <p class="mt-2 text-xl font-bold text-slate-900 md:text-2xl">
+                                 Kos yang cocok dimulai dari sini.
+                             </p>
+                         </div>
+@@ -103,7 +103,7 @@ class="kp-tombol inline-flex px-7 py-3">
+     </section>
+ 
+     {{-- PENGENALAN KOSPOINT UNTUK PENGUNJUNG --}}
+-    <section class="bg-white py-16 md:py-20">
++        <section class="bg-white py-10 md:py-20">
+         <div class="mx-auto max-w-6xl px-4">
+ 
+             <div class="mx-auto max-w-3xl text-center">
+@@ -111,21 +111,26 @@ class="kp-tombol inline-flex px-7 py-3">
+                     Tentang KOSPOINT
+                 </p>
+ 
+-                <h2 class="mt-3 text-3xl font-extrabold text-slate-900 md:text-4xl">
++                <h2 class="mt-3 text-2xl font-extrabold text-slate-900 md:text-4xl">
+                     Satu Platform untuk Menemukan dan Mengelola Kos
+                 </h2>
+ 
+-                <p class="mt-5 leading-8 text-slate-600">
++                <p class="mt-4 leading-7 text-slate-600 md:mt-5 md:leading-8">
+                     KOSPOINT merupakan platform informasi dan pengelolaan kos
+                     yang membantu pencari menemukan hunian sesuai kebutuhan
+                     serta membantu pemilik mengelola informasi properti.
+                 </p>
+             </div>
+ 
+-            <div class="mt-10 grid gap-5 md:grid-cols-3">
+-                <article class="kp-kartu p-6">
+-                    <div class="kp-ikon mb-5">
+-                        <span class="text-xl">Γîò</span>
++<div class="mt-10 grid grid-cols-3 gap-5">
++                <article class="kp-kartu p-4 md:p-6">
++                    <div class="kp-ikon mb-3 md:mb-5">
++                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none"
++                             stroke="currentColor" stroke-width="1.8"
++                             stroke-linecap="round" stroke-linejoin="round">
++                            <circle cx="11" cy="11" r="7"></circle>
++                            <path d="m20 20-4-4"></path>
++                        </svg>
+                     </div>
+ 
+                     <h3 class="font-bold text-slate-900">
+@@ -138,9 +143,15 @@ class="kp-tombol inline-flex px-7 py-3">
+                     </p>
+                 </article>
+ 
+-                <article class="kp-kartu p-6">
+-                    <div class="kp-ikon mb-5">
+-                        <span class="text-xl">Γîé</span>
++                <article class="kp-kartu p-4 md:p-6">
++                    <div class="kp-ikon mb-3 md:mb-5">
++                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none"
++                             stroke="currentColor" stroke-width="1.8"
++                             stroke-linecap="round" stroke-linejoin="round">
++                            <path d="m3 10 9-7 9 7"></path>
++                            <path d="M5 9v12h14V9"></path>
++                            <path d="M9 21v-7h6v7"></path>
++                        </svg>
+                     </div>
+ 
+                     <h3 class="font-bold text-slate-900">
+@@ -153,9 +164,14 @@ class="kp-tombol inline-flex px-7 py-3">
+                     </p>
+                 </article>
+ 
+-                <article class="kp-kartu p-6">
+-                    <div class="kp-ikon mb-5">
+-                        <span class="text-xl">Γ£ô</span>
++                <article class="kp-kartu p-4 md:p-6">
++                    <div class="kp-ikon mb-3 md:mb-5">
++                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none"
++                             stroke="currentColor" stroke-width="1.8"
++                             stroke-linecap="round" stroke-linejoin="round">
++                            <circle cx="12" cy="12" r="9"></circle>
++                            <path d="m8 12 3 3 5-6"></path>
++                        </svg>
+                     </div>
+ 
+                     <h3 class="font-bold text-slate-900">
+@@ -174,7 +190,7 @@ class="kp-tombol inline-flex px-7 py-3">
+ @endif
+ 
+ {{-- DAFTAR KOS --}}
+-<section id="daftar-kos" class="bg-slate-50 py-14 md:py-16">
++<section id="daftar-kos" class="bg-slate-50 py-10 md:py-16">
+     <div class="mx-auto max-w-6xl px-4">
+ 
+         <div>
+@@ -182,7 +198,7 @@ class="kp-tombol inline-flex px-7 py-3">
+                 {{ $pencariLogin ? 'Pilihan Hunian' : 'Jelajahi Hunian' }}
+             </p>
+ 
+-            <h2 class="mt-2 text-3xl font-extrabold text-slate-900">
++            <h2 class="mt-2 text-2xl font-extrabold text-slate-900 md:text-3xl">
+                 {{ $pencariLogin ? 'Pilihan Kos untukmu' : 'Kos Terbaru' }}
+             </h2>
+ 
+@@ -194,7 +210,7 @@ class="kp-tombol inline-flex px-7 py-3">
+         </div>
+ 
+         @if ($kos->isEmpty())
+-            <div class="mt-8 rounded-2xl border border-dashed border-green-200 bg-white p-10 text-center">
++            <div class="mt-8 rounded-2xl border border-dashed border-green-200 bg-white p-6 md:p-10 text-center">
+                 <div class="text-4xl">Γîé</div>
+ 
+                 <h3 class="mt-3 font-bold text-slate-800">
+@@ -206,12 +222,12 @@ class="kp-tombol inline-flex px-7 py-3">
+                 </p>
+             </div>
+         @else
+-            <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
++            <div class="mt-6 grid gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-3">
+                 @foreach ($kos as $item)
+                     <article class="kp-kartu flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lg">
+ 
+                         {{-- AREA GAMBAR SEMENTARA --}}
+-                        <div class="relative flex h-44 items-center justify-center overflow-hidden bg-gradient-to-br from-green-100 to-emerald-50">
++                        <div class="relative flex h-36 items-center md:h-44 justify-center overflow-hidden bg-gradient-to-br from-green-100 to-emerald-50">
+                             <div class="text-center">
+                                 <span class="text-5xl text-green-700">Γîé</span>
+ 
+@@ -225,8 +241,8 @@ class="kp-tombol inline-flex px-7 py-3">
+                             </span>
+                         </div>
+ 
+-                        <div class="flex flex-1 flex-col p-5">
+-                            <h3 class="text-lg font-bold text-slate-900">
++                        <div class="flex flex-1 flex-col p-4 md:p-5">
++                            <h3 class="text-base font-bold text-slate-900 md:text-lg">
+                                 {{ $item->nama_kos }}
+                             </h3>
+ 
+@@ -274,9 +290,9 @@ class="text-sm font-bold text-green-700 hover:text-green-800">
+ 
+ {{-- AJAKAN PEMILIK KHUSUS PENGUNJUNG --}}
+ @guest
+-    <section class="mx-auto max-w-6xl px-4 py-14">
+-        <div class="rounded-3xl bg-green-800 px-6 py-10 text-center text-white md:px-12">
+-            <h2 class="text-2xl font-extrabold md:text-3xl">
++    <section class="mx-auto max-w-6xl px-4 py-10 md:py-14">
++        <div class="rounded-2xl bg-green-800 px-4 py-7 md:rounded-3xl md:px-12 md:py-10 text-center text-white md:px-12">
++            <h2 class="text-xl font-extrabold md:text-3xl">
+                 Punya Properti Kos?
+             </h2>
+ 
+@@ -286,7 +302,7 @@ class="text-sm font-bold text-green-700 hover:text-green-800">
+             </p>
+ 
+             <a href="{{ route('register', ['role' => 'pemilik']) }}"
+-               class="mt-6 inline-flex rounded-xl bg-white px-6 py-3 font-bold text-green-800 hover:bg-green-50">
++               class="mt-5 inline-flex rounded-lg bg-white px-5 py-2.5 md:mt-6 md:rounded-xl md:px-6 md:py-3 font-bold text-green-800 hover:bg-green-50">
+                 Daftar sebagai Pemilik
+             </a>
+         </div>
+diff --git a/resources/views/booking/index.blade.php b/resources/views/booking/index.blade.php
+index 2482ecb..d1adc4e 100644
+--- a/resources/views/booking/index.blade.php
++++ b/resources/views/booking/index.blade.php
+@@ -1,57 +1,98 @@
+-@extends('booking.layout')
+-@section('title', 'Booking Saya')
++
++@extends('layouts.app')
++
++@section('title', 'Booking Saya - KOSPOINT')
+ 
+ @section('content')
+-<h1 class="text-2xl font-bold mb-4">Booking Saya</h1>
+-
+-@forelse($bookings as $b)
+-    <div class="bg-white p-5 rounded shadow mb-3">
+-        <div class="flex justify-between items-start">
+-            <div>
+-                <h3 class="font-bold">
+-                    Kamar {{ $b->kamar->nomor_kamar ?? '-' }}
+-                    @if($b->kamar?->nama_kamar) ({{ $b->kamar->nama_kamar }}) @endif
+-                </h3>
+-                <p class="text-sm text-gray-600">
+-                    Masuk: {{ $b->tanggal_masuk_rencana->format('d M Y') }}
+-                    &middot; Lama: {{ $b->lama_sewa_bulan }} bulan
+-                </p>
+-                @if($b->catatan_pencari)
+-                    <p class="text-sm mt-1">Catatan kamu: {{ $b->catatan_pencari }}</p>
++<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
++
++    <div class="mb-8">
++        <p class="text-sm font-semibold text-brand-700">AKTIVITAS SAYA</p>
++        <h1 class="mt-2 text-2xl font-bold text-slate-900">Booking Saya</h1>
++        <p class="mt-2 text-sm text-slate-500">
++            Pantau status pengajuan booking dan informasi kamar kos kamu.
++        </p>
++    </div>
++
++    @forelse($bookings as $b)
++        <div class="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
++
++            <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
++                <div>
++                    <h2 class="text-lg font-bold text-slate-900">
++                        Kamar {{ $b->kamar->nomor_kamar ?? '-' }}
++                        @if($b->kamar?->nama_kamar)
++                            ({{ $b->kamar->nama_kamar }})
++                        @endif
++                    </h2>
++
++                    <div class="mt-3 space-y-2 text-sm text-slate-600">
++                        <p>
++                            <span class="font-semibold text-slate-700">Tanggal masuk:</span>
++                            {{ $b->tanggal_masuk_rencana->format('d M Y') }}
++                        </p>
++                        <p>
++                            <span class="font-semibold text-slate-700">Lama sewa:</span>
++                            {{ $b->lama_sewa_bulan }} bulan
++                        </p>
++
++                        @if($b->catatan_pencari)
++                            <p>Catatan kamu: {{ $b->catatan_pencari }}</p>
++                        @endif
++
++                        @if($b->catatan_pemilik)
++                            <p>Catatan pemilik: {{ $b->catatan_pemilik }}</p>
++                        @endif
++                    </div>
++                </div>
++
++                @php
++                    $warna = [
++                        'menunggu' => 'bg-amber-50 text-amber-700 ring-amber-200',
++                        'diterima' => 'bg-brand-50 text-brand-800 ring-brand-200',
++                        'ditolak' => 'bg-red-50 text-red-700 ring-red-200',
++                        'dibatalkan' => 'bg-slate-100 text-slate-600 ring-slate-200',
++                    ][$b->status_booking] ?? 'bg-slate-100 text-slate-600 ring-slate-200';
++                @endphp
++
++                <span class="inline-flex w-fit rounded-full px-3 py-1.5 text-xs font-semibold ring-1 {{ $warna }}">
++                    {{ ucfirst($b->status_booking) }}
++                </span>
++            </div>
++
++            <div class="mt-5 flex flex-wrap gap-3 border-t border-slate-100 pt-4">
++                @if($b->status_booking === 'menunggu')
++                    <form action="{{ route('booking.batal', $b) }}" method="POST"
++                          onsubmit="return confirm('Batalkan booking ini?')">
++                        @csrf
++                        @method('PATCH')
++                        <button type="submit"
++                                class="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">
++                            Batalkan Booking
++                        </button>
++                    </form>
+                 @endif
+-                @if($b->catatan_pemilik)
+-                    <p class="text-sm mt-1">Tanggapan pemilik: {{ $b->catatan_pemilik }}</p>
++
++                @if($b->rental)
++                    <a href="{{ route('rental.show', $b->rental) }}"
++                       class="rounded-xl bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
++                        Lihat Detail Sewa
++                    </a>
+                 @endif
+             </div>
+-
+-            @php
+-                $warna = [
+-                    'menunggu' => 'bg-yellow-100 text-yellow-800',
+-                    'diterima' => 'bg-green-100 text-green-800',
+-                    'ditolak' => 'bg-red-100 text-red-800',
+-                    'dibatalkan' => 'bg-gray-200 text-gray-700',
+-                ][$b->status_booking] ?? 'bg-emerald-50';
+-            @endphp
+-            <span class="px-3 py-1 rounded text-sm {{ $warna }}">{{ ucfirst($b->status_booking) }}</span>
+         </div>
+-
+-        <div class="mt-3 flex gap-2">
+-            @if($b->status_booking === 'menunggu')
+-                <form action="{{ route('booking.batal', $b) }}" method="POST"
+-                      onsubmit="return confirm('Batalkan booking ini?')">
+-                    @csrf
+-                    @method('PATCH')
+-                    <button class="bg-red-500 text-white px-3 py-1 rounded">Batalkan</button>
+-                </form>
+-            @endif
+-
+-            @if($b->rental)
+-                <a href="{{ route('rental.show', $b->rental) }}"
+-                   class="bg-emerald-600 text-white px-3 py-1 rounded">Lihat Sewa</a>
+-            @endif
++    @empty
++        <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
++            <h2 class="text-lg font-bold text-slate-800">Belum Ada Booking</h2>
++            <p class="mt-2 text-sm text-slate-500">
++                Booking kos yang kamu ajukan akan muncul di halaman ini.
++            </p>
++            <a href="{{ route('cari-kos') }}"
++               class="mt-5 inline-flex rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
++                Cari Kos
++            </a>
+         </div>
+-    </div>
+-@empty
+-    <p class="text-gray-600">Belum ada booking.</p>
+-@endforelse
+-@endsection
+\ No newline at end of file
++    @endforelse
++
++</div>
++@endsection
+diff --git a/resources/views/kelola/kos/index.blade.php b/resources/views/kelola/kos/index.blade.php
+index b3ed8c5..2c2db58 100644
+--- a/resources/views/kelola/kos/index.blade.php
++++ b/resources/views/kelola/kos/index.blade.php
+@@ -1,4 +1,4 @@
+-@extends('layouts.dashboard')
++∩╗┐@extends('layouts.dashboard')
+ 
+ @section('title', ($prefix === 'admin' ? 'Manajemen Kos' : 'Kos Saya').' ΓÇö KOSPOINT')
+ 
+@@ -80,8 +80,8 @@
+                 </div>
+                 <p class="mt-1 text-sm text-slate-500">{{ $item->alamat }}</p>
+                 <p class="mt-2 text-sm text-slate-600">
+-                    <span class="capitalize">{{ $item->jenis_kos }}</span> ┬╖ {{ $item->kamar_count }} kamar
+-                    @if ($prefix === 'admin') ┬╖ {{ $item->pemilik?->name ?? '-' }} @endif
++                    <span class="capitalize">{{ $item->jenis_kos }}</span> ├é┬╖ {{ $item->kamar_count }} kamar
++                    @if ($prefix === 'admin') ├é┬╖ {{ $item->pemilik?->name ?? '-' }} @endif
+                 </p>
+                 <div class="mt-3">
+                     @include('partials.aksi-baris', [
+@@ -95,6 +95,6 @@
+         @endforeach
+     </div>
+ 
+-    <div class="mt-4">{{ $kos->links() }}</div>
+ @endif
+ @endsection
++
+diff --git a/resources/views/layouts/dashboard.blade.php b/resources/views/layouts/dashboard.blade.php
+index da47b22..daabb4c 100644
+--- a/resources/views/layouts/dashboard.blade.php
++++ b/resources/views/layouts/dashboard.blade.php
+@@ -1,4 +1,4 @@
+-
++∩╗┐
+ <!DOCTYPE html>
+ <html lang="id">
+ <head>
+@@ -6,16 +6,21 @@
+ </head>
+ <body class="min-h-screen bg-halaman font-sans text-slate-800 antialiased">
+ 
+-    @php
+-        $pengguna = auth()->user();
+-        $adalahAdmin = $pengguna->isAdminOrSuperAdmin();
+ 
+-        $routeDashboard = match ($pengguna->role) {
+-            'super_admin' => 'super_admin.dashboard',
+-            'admin' => 'admin.dashboard',
+-            default => 'pemilik.dashboard',
+-        };
+-    @endphp
++@php
++    $pengguna = auth()->user();
++
++    $adalahSuperAdmin = $pengguna->role === 'super_admin';
++    $adalahAdmin1 = $pengguna->role === 'admin' && $pengguna->admin_type === 'admin1';
++    $adalahAdmin2 = $pengguna->role === 'admin' && $pengguna->admin_type === 'admin2';
++
++    $routeDashboard = match ($pengguna->role) {
++        'super_admin' => 'super_admin.dashboard',
++        'admin' => 'admin.dashboard',
++        default => 'pemilik.dashboard',
++    };
++@endphp
++
+ 
+     <div class="min-h-screen lg:flex">
+ 
+@@ -28,63 +33,81 @@
+         <div class="min-w-0 flex-1 lg:ml-64">
+ 
+             {{-- HEADER MOBILE --}}
+-            <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+-                <div>
+-                    @include('partials.logo')
+-                </div>
+-
+-                <span class="text-sm font-semibold text-slate-600">
+-                    {{ $pengguna->name }}
+-                </span>
+-            </header>
+-
+-            {{-- MENU MOBILE --}}
+-            <nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+-
+-                <a href="{{ route($routeDashboard) }}"
+-                   class="shrink-0 rounded-lg bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-800">
+-                    Ringkasan
+-                </a>
+-
+-                @if ($adalahAdmin)
+-                    <a href="{{ route('admin.pengguna.index') }}"
+-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+-                        Pengguna
+-                    </a>
+-
+-                    <a href="{{ route('admin.kos.index') }}"
+-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+-                        Kos & Kamar
+-                    </a>
+-                @else
+-                    <a href="{{ route('pemilik.kos.index') }}"
+-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+-                        Kos Saya
+-                    </a>
+-                @endif
+-
+-                <a href="{{ route('profil.edit') }}"
+-                   class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+-                    Profil
+-                </a>
+-
+-                <a href="{{ route('beranda') }}"
+-                   class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+-                    Beranda
+-                </a>
+-
+-                <form action="{{ route('logout') }}" method="POST"
+-                      class="shrink-0" data-konfirmasi-logout>
+-                    @csrf
+-                    <button type="submit"
+-                            class="rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">
+-                        Keluar
+-                    </button>
+-                </form>
+-            </nav>
++{{-- HEADER MOBILE --}}
++<header class="sticky top-0 z-30 flex items-center border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
++    @include('partials.logo')
++</header>
++
++ 
++{{-- MENU MOBILE --}}
++<nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
++
++    <a href="{{ route($routeDashboard) }}"
++       class="shrink-0 rounded-lg bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-800">
++        Ringkasan
++    </a>
++
++    @if ($adalahSuperAdmin || $adalahAdmin1)
++        <a href="{{ route('admin.pengguna.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Pengguna
++        </a>
++
++        <a href="{{ route('admin.kos.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Data Kos
++        </a>
++
++        <a href="{{ route('admin.kamar.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Data Kamar
++        </a>
++
++    @elseif ($adalahAdmin2)
++        <a href="{{ route('admin.payments.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Pembayaran
++        </a>
++
++        <a href="{{ route('admin.reports.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Laporan
++        </a>
++
++        <a href="{{ route('admin.reviews.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Ulasan
++        </a>
++
++    @else
++        <a href="{{ route('pemilik.kos.index') }}"
++           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++            Kos Saya
++        </a>
++    @endif
++
++    <a href="{{ route('profil.edit') }}"
++       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++        Profil
++    </a>
++
++    <a href="{{ route('beranda') }}"
++       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
++        Beranda
++    </a>
++
++    <form action="{{ route('logout') }}" method="POST" class="shrink-0" data-konfirmasi-logout>
++        @csrf
++        <button type="submit"
++                class="rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">
++            Keluar
++        </button>
++    </form>
++</nav>
++
+ 
+             {{-- ISI HALAMAN --}}
+-            <main class="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">
++<main class="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">
+                 @include('partials.flash')
+                 @yield('content')
+             </main>
+@@ -202,3 +225,4 @@ function lanjutkanHapus() {
+ </script>
+ 
+ </html>
++
+diff --git a/resources/views/partials/flash.blade.php b/resources/views/partials/flash.blade.php
+index 5eaae4a..9fa5038 100644
+--- a/resources/views/partials/flash.blade.php
++++ b/resources/views/partials/flash.blade.php
+@@ -1,18 +1,24 @@
+-@if (session('sukses'))
++
++@php
++    $pesanSukses = session('sukses') ?? session('success');
++    $pesanGalat = session('galat') ?? session('error');
++@endphp
++
++@if ($pesanSukses)
+     <div class="mb-4 flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900" role="status">
+         <span class="font-bold" aria-hidden="true">&#10003;</span>
+-        <p>{{ session('sukses') }}</p>
++        <p>{{ $pesanSukses }}</p>
+     </div>
+ @endif
+ 
+-@if (session('galat'))
++@if ($pesanGalat)
+     <div class="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+         <span class="font-bold" aria-hidden="true">!</span>
+-        <p>{{ session('galat') }}</p>
++        <p>{{ $pesanGalat }}</p>
+     </div>
+ @endif
+ 
+-@if ($errors->any() && ! $errors->hasBag('password'))
++@if ($errors->any() && ! $errors->hasBag('password') && !$errors->has('email'))
+     <div class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+         Data belum bisa disimpan. Periksa kolom yang ditandai merah.
+     </div>
+diff --git a/resources/views/partials/head.blade.php b/resources/views/partials/head.blade.php
+index 457c6ed..e52a9d2 100644
+--- a/resources/views/partials/head.blade.php
++++ b/resources/views/partials/head.blade.php
+@@ -1,8 +1,7 @@
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>@yield('title', 'KOSPOINT')</title>
+-<link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
+-<link rel="preconnect" href="https://fonts.googleapis.com">
++<link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}?v=kospoint2026">
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+ <script src="https://cdn.tailwindcss.com"></script>
+diff --git a/resources/views/partials/menu-dasbor.blade.php b/resources/views/partials/menu-dasbor.blade.php
+index cde0f30..6877594 100644
+--- a/resources/views/partials/menu-dasbor.blade.php
++++ b/resources/views/partials/menu-dasbor.blade.php
+@@ -1,22 +1,37 @@
+ 
+ @php
+-    $pengguna = auth()->user();
++$pengguna = auth()->user();
+ 
+-    $adalahSuperAdmin = $pengguna->role === 'super_admin';
+-    $adalahAdmin = $pengguna->role === 'admin';
++if (!$pengguna) {
++    abort(403, 'Pengguna belum terautentikasi.');
++}
++
++$adalahSuperAdmin = $pengguna->role === 'super_admin';
++    $adalahAdmin1 = $pengguna->role === 'admin'
++        && $pengguna->admin_type === 'admin1';
++    $adalahAdmin2 = $pengguna->role === 'admin'
++        && $pengguna->admin_type === 'admin2';
+ 
+     $namaPeran = match ($pengguna->role) {
+         'super_admin' => 'Super Admin',
+-        'admin' => 'Admin',
++        'admin' => match ($pengguna->admin_type) {
++            'admin1' => 'Admin 1',
++            'admin2' => 'Admin 2',
++            default => 'Admin',
++        },
+         'pemilik' => 'Pemilik Kos',
+         default => 'Pencari Kos',
+     };
+ 
+-    $lencana = match ($pengguna->role) {
+-        'super_admin' => 'Super Admin',
+-        'admin' => 'Admin',
+-        default => 'Mitra',
+-    };
++$lencana = match ($pengguna->role) {
++    'super_admin' => 'Super Admin',
++    'admin' => match ($pengguna->admin_type) {
++        'admin1' => 'Admin 1',
++        'admin2' => 'Admin 2',
++        default => 'Admin',
++    },
++    default => 'Mitra',
++};
+ 
+     $huruf = mb_strtoupper(mb_substr($pengguna->name, 0, 1));
+ 
+@@ -26,6 +41,7 @@
+     $ikonKamar = 'M3 21V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v16M3 14h18M7 10h3M14 10h3';
+     $ikonProfil = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0';
+ 
++    // SUPER ADMIN
+     if ($adalahSuperAdmin) {
+         $menu = [
+             [
+@@ -59,6 +75,36 @@
+                 'patterns' => ['admin.kamar.*'],
+                 'icon' => $ikonKamar,
+             ],
++            [
++                'label' => 'Booking',
++                'route' => 'super_admin.booking.index',
++                'patterns' => ['super_admin.booking.*'],
++                'icon' => $ikonPengguna,
++            ],
++            [
++                'label' => 'Penyewaan',
++                'route' => 'super_admin.rental.index',
++                'patterns' => ['super_admin.rental.*'],
++                'icon' => $ikonKos,
++            ],
++            [
++                'label' => 'Pembayaran',
++                'route' => 'super_admin.payments.index',
++                'patterns' => ['super_admin.payments.*'],
++                'icon' => $ikonPengguna,
++            ],
++            [
++                'label' => 'Laporan',
++                'route' => 'super_admin.reports.index',
++                'patterns' => ['super_admin.reports.*'],
++                'icon' => $ikonKos,
++            ],
++            [
++                'label' => 'Ulasan',
++                'route' => 'super_admin.reviews.index',
++                'patterns' => ['super_admin.reviews.*'],
++                'icon' => $ikonKamar,
++            ],
+             [
+                 'label' => 'Profil',
+                 'route' => 'profil.edit',
+@@ -66,7 +112,9 @@
+                 'icon' => $ikonProfil,
+             ],
+         ];
+-    } elseif ($adalahAdmin) {
++
++    // ADMIN 1
++    } elseif ($adalahAdmin1) {
+         $menu = [
+             [
+                 'label' => 'Ringkasan',
+@@ -99,6 +147,49 @@
+                 'icon' => $ikonProfil,
+             ],
+         ];
++
++    // ADMIN 2
++    } elseif ($adalahAdmin2) {
++        $menu = [
++            [
++                'label' => 'Ringkasan',
++                'route' => 'admin.dashboard',
++                'patterns' => ['admin.dashboard'],
++                'icon' => $ikonRingkasan,
++            ],
++            [
++                'label' => 'Pembayaran',
++                'route' => 'admin.payments.index',
++                'patterns' => ['admin.payments.*'],
++                'icon' => $ikonPengguna,
++            ],
++            [
++                'label' => 'Laporan',
++                'route' => 'admin.reports.index',
++                'patterns' => ['admin.reports.*'],
++                'icon' => $ikonKos,
++            ],
++            [
++                'label' => 'Ulasan',
++                'route' => 'admin.reviews.index',
++                'patterns' => ['admin.reviews.*'],
++                'icon' => $ikonKamar,
++            ],
++            [
++                'label' => 'Notifikasi',
++                'route' => 'notifications.index',
++                'patterns' => ['notifications.*'],
++                'icon' => $ikonPengguna,
++            ],
++            [
++                'label' => 'Profil',
++                'route' => 'profil.edit',
++                'patterns' => ['profil.*'],
++                'icon' => $ikonProfil,
++            ],
++        ];
++
++    // PEMILIK KOS
+     } else {
+         $menu = [
+             [
+@@ -135,87 +226,93 @@
+             @include('partials.logo', ['lencana' => $lencana])
+         </div>
+ 
++        <div class="mt-4 flex flex-col gap-1 text-sm font-semibold lg:mt-8">
+ 
+-<div class="mt-4 flex flex-col gap-1 text-sm font-semibold lg:mt-8">
+-    {{-- DASHBOARD --}}
+-    <a href="{{ route($menu[0]['route']) }}"
+-       class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ request()->routeIs(...$menu[0]['patterns']) ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}">
+-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+-             fill="none" stroke="currentColor" stroke-width="1.8"
+-             class="h-5 w-5 shrink-0">
+-            <path stroke-linecap="round" stroke-linejoin="round"
+-                  d="{{ $menu[0]['icon'] }}" />
+-        </svg>
+-        Dashboard
+-    </a>
+-
+-    {{-- PENGELOLAAN DATA --}}
+-    <p class="px-3 pb-1 pt-5 text-[10px] font-bold tracking-widest text-slate-400">
+-        PENGELOLAAN DATA
+-    </p>
+-
+-    @foreach (array_slice($menu, 1, count($menu) - 2) as $item)
+-        @php
+-            $aktif = request()->routeIs(...$item['patterns']);
+-
+-            if ($item['label'] === 'Kelola Admin') {
+-                $aktif = request()->routeIs('admin.pengguna.index')
+-                    && request()->query('role') === 'admin';
+-            }
+-
+-            if ($item['label'] === 'Semua Pengguna') {
+-                $aktif = request()->routeIs('admin.pengguna.*')
+-                    && request()->query('role') !== 'admin';
+-            }
+-        @endphp
+-
+-        <a href="{{ $item['url'] ?? route($item['route']) }}"
+-           class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ $aktif ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}"
+-           @if ($aktif) aria-current="page" @endif>
+-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+-                 fill="none" stroke="currentColor" stroke-width="1.8"
+-                 class="h-5 w-5 shrink-0">
+-                <path stroke-linecap="round" stroke-linejoin="round"
+-                      d="{{ $item['icon'] }}" />
+-            </svg>
+-            {{ $item['label'] === 'Manajemen Pengguna' ? 'Pengguna' : ($item['label'] === 'Manajemen Kos' ? 'Data Kos' : ($item['label'] === 'Manajemen Kamar' ? 'Data Kamar' : $item['label'])) }}
+-        </a>
+-    @endforeach
+-
+-    {{-- AKUN --}}
+-    <p class="px-3 pb-1 pt-5 text-[10px] font-bold tracking-widest text-slate-400">
+-        AKUN
+-    </p>
+-
+-    @php
+-        $profilAktif = request()->routeIs('profil.*');
+-    @endphp
+-
+-    <a href="{{ route('profil.edit') }}"
+-       class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ $profilAktif ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}">
+-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+-             fill="none" stroke="currentColor" stroke-width="1.8"
+-             class="h-5 w-5 shrink-0">
+-            <path stroke-linecap="round" stroke-linejoin="round"
+-                  d="{{ $ikonProfil }}" />
+-        </svg>
+-        Profil Saya
+-    </a>
+-
+-    <a href="{{ route('beranda') }}"
+-       class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-600 hover:bg-brand-50">
+-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+-             fill="none" stroke="currentColor" stroke-width="1.8"
+-             class="h-5 w-5 shrink-0">
+-            <path stroke-linecap="round" stroke-linejoin="round"
+-                  d="M3 11l9-7 9 7M5 10v10h14V10" />
+-        </svg>
+-        Lihat Beranda
+-    </a>
+-</div>
++            {{-- DASHBOARD --}}
++            <a href="{{ route($menu[0]['route']) }}"
++               class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ request()->routeIs(...$menu[0]['patterns']) ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}">
++                <svg xmlns="http://www.w3.org/2000/svg"
++                     viewBox="0 0 24 24"
++                     fill="none"
++                     stroke="currentColor"
++                     stroke-width="1.8"
++                     class="h-5 w-5 shrink-0">
++                    <path stroke-linecap="round"
++                          stroke-linejoin="round"
++                          d="{{ $menu[0]['icon'] }}" />
++                </svg>
++                Dashboard
++            </a>
++
++            {{-- PENGELOLAAN DATA --}}
++            <p class="px-3 pb-1 pt-5 text-[10px] font-bold tracking-widest text-slate-400">
++                PENGELOLAAN DATA
++            </p>
++
++            @foreach (array_slice($menu, 1, count($menu) - 2) as $item)
++                @php
++                    $aktif = request()->routeIs(...$item['patterns']);
++
++                    if ($item['label'] === 'Kelola Admin') {
++                        $aktif = request()->routeIs('admin.pengguna.index')
++                            && request()->query('role') === 'admin';
++                    }
++
++                    if ($item['label'] === 'Semua Pengguna') {
++                        $aktif = request()->routeIs('admin.pengguna.*')
++                            && request()->query('role') !== 'admin';
++                    }
++                @endphp
++
++                <a href="{{ $item['url'] ?? route($item['route']) }}"
++                   class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ $aktif ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}"
++                   @if ($aktif) aria-current="page" @endif>
++
++                    <svg xmlns="http://www.w3.org/2000/svg"
++                         viewBox="0 0 24 24"
++                         fill="none"
++                         stroke="currentColor"
++                         stroke-width="1.8"
++                         class="h-5 w-5 shrink-0">
++                        <path stroke-linecap="round"
++                              stroke-linejoin="round"
++                              d="{{ $item['icon'] }}" />
++                    </svg>
+ 
++                    {{ $item['label'] === 'Manajemen Pengguna' ? 'Pengguna' : ($item['label'] === 'Manajemen Kos' ? 'Data Kos' : ($item['label'] === 'Manajemen Kamar' ? 'Data Kamar' : $item['label'])) }}
++                </a>
++            @endforeach
++
++            {{-- AKUN --}}
++            <p class="px-3 pb-1 pt-5 text-[10px] font-bold tracking-widest text-slate-400">
++                AKUN
++            </p>
++
++            @php
++                $profilAktif = request()->routeIs('profil.*');
++            @endphp
++
++            <a href="{{ route('profil.edit') }}"
++               class="flex items-center gap-3 rounded-xl px-3 py-2.5 {{ $profilAktif ? 'bg-brand-200 text-brand-900' : 'text-slate-600 hover:bg-brand-50' }}">
++
++                <svg xmlns="http://www.w3.org/2000/svg"
++                     viewBox="0 0 24 24"
++                     fill="none"
++                     stroke="currentColor"
++                     stroke-width="1.8"
++                     class="h-5 w-5 shrink-0">
++                    <path stroke-linecap="round"
++                          stroke-linejoin="round"
++                          d="{{ $ikonProfil }}" />
++                </svg>
++
++                Profil Saya
++            </a>
++
++        </div>
+     </div>
+ 
++    {{-- INFORMASI PENGGUNA DAN LOGOUT --}}
+     <div class="flex items-center gap-2 rounded-2xl bg-surface p-3">
+         <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-sm font-bold text-white"
+               aria-hidden="true">
+@@ -226,6 +323,7 @@ class="h-5 w-5 shrink-0">
+             <p class="truncate text-sm font-bold text-slate-900">
+                 {{ $pengguna->name }}
+             </p>
++
+             <p class="truncate text-xs text-slate-500">
+                 {{ $namaPeran }}
+             </p>
+@@ -235,10 +333,12 @@ class="h-5 w-5 shrink-0">
+               method="POST"
+               data-konfirmasi-logout>
+             @csrf
++
+             <button type="submit"
+                     class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-red-50 hover:text-red-600"
+                     aria-label="Keluar"
+                     title="Keluar">
++
+                 <svg xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+@@ -253,4 +353,5 @@ class="h-5 w-5"
+             </button>
+         </form>
+     </div>
+-</div>
+\ No newline at end of file
++</div>
++
+diff --git a/resources/views/partials/menu-tautan.blade.php b/resources/views/partials/menu-tautan.blade.php
+index c89a54c..243e6ed 100644
+--- a/resources/views/partials/menu-tautan.blade.php
++++ b/resources/views/partials/menu-tautan.blade.php
+@@ -1,11 +1,11 @@
+ 
+ @php
+     $kelasTautan = !empty($mobile)
+-        ? 'rounded-xl px-3 py-2.5 hover:bg-brand-50 hover:text-brand-800'
++        ? 'rounded-lg px-3 py-2 hover:bg-brand-50 hover:text-brand-800'
+         : 'hover:text-brand-700';
+ 
+     $kelasMasuk = !empty($mobile)
+-        ? 'rounded-xl px-3 py-2.5 text-center hover:bg-brand-50'
++        ? 'rounded-lg px-3 py-1.5 text-center hover:bg-brand-50'
+         : 'rounded-full px-4 py-2 hover:bg-brand-50';
+ @endphp
+ 
+@@ -28,7 +28,7 @@ class="{{ $kelasTautan }} {{ request()->routeIs('tentang') ? 'text-brand-700' :
+     Peta Kos
+ </a>
+ 
+-<a href="{{ route('beranda') }}#tentang" class="{{ $kelasTautan }}">Tentang</a>
++
+ @auth
+     @if (auth()->user()->isPencari())
+         <a href="{{ route('favorit.index') }}"
+@@ -64,17 +64,17 @@ class="{{ $kelasTautan }} {{ request()->routeIs('favorit.*') ? 'text-brand-700'
+ 
+     <form action="{{ route('logout') }}" method="POST" class="{{ !empty($mobile) ? '' : 'inline' }}">
+         @csrf
+-        <button class="{{ !empty($mobile) ? 'w-full rounded-xl bg-red-50 px-3 py-2.5 text-left text-red-600' : 'rounded-full bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100' }}">
+-            Logout
+-        </button>
++<button class="{{ !empty($mobile) ? 'w-full rounded-lg bg-red-50 px-3 py-2 text-left text-red-600' : 'rounded-full bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100' }}">
++    Logout
++</button>
+     </form>
+ @else
+     <a href="{{ route('login') }}" class="{{ $kelasMasuk }}">
+         Masuk
+     </a>
+ 
+-    <a href="{{ route('register') }}"
+-       class="{{ !empty($mobile) ? 'rounded-xl bg-brand-700 px-3 py-2.5 text-center text-white' : 'rounded-full bg-brand-700 px-4 py-2 text-white hover:bg-brand-800' }}">
+-        Daftar
+-    </a>
++<a href="{{ route('register') }}"
++   class="{{ !empty($mobile) ? 'rounded-lg bg-brand-700 px-3 py-2 text-center text-white' : 'rounded-full bg-brand-700 px-4 py-2 text-white hover:bg-brand-800' }}">
++    Daftar
++</a>
+ @endauth
+diff --git a/resources/views/partials/navbar.blade.php b/resources/views/partials/navbar.blade.php
+index c945d10..de43e33 100644
+--- a/resources/views/partials/navbar.blade.php
++++ b/resources/views/partials/navbar.blade.php
+@@ -14,7 +14,7 @@
+     </div>
+ 
+     <nav id="menu-mobile" class="hidden border-t border-slate-200/70 bg-white px-4 py-3 md:hidden" aria-label="Menu mobile">
+-        <div class="flex flex-col gap-1 text-sm font-semibold text-slate-700">
++<div class="flex flex-col gap-0.5 text-sm font-semibold text-slate-700">
+             @include('partials.menu-tautan', ['mobile' => true])
+         </div>
+     </nav>
+diff --git a/resources/views/pemilik/dashboard.blade.php b/resources/views/pemilik/dashboard.blade.php
+index 554a0e5..d5c9e23 100644
+--- a/resources/views/pemilik/dashboard.blade.php
++++ b/resources/views/pemilik/dashboard.blade.php
+@@ -1,98 +1,225 @@
++
+ @extends('layouts.dashboard')
+ 
+ @section('title', 'Dashboard Pemilik ΓÇö KOSPOINT')
+ 
+ @section('content')
+-@php
+-    $warna = [
+-        'tersedia' => 'bg-brand-100 text-brand-900',
+-        'terisi' => 'bg-brand-700 text-white',
+-        'dipesan' => 'bg-amber-100 text-amber-900',
+-        'nonaktif' => 'bg-slate-200 text-slate-600',
+-    ];
+-@endphp
+-
+-<section class="kp-kartu p-5 md:p-6">
+-    <div>
+-        <p class="kp-lencana">Portal pemilik</p>
+-        <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
+-            Selamat datang, {{ auth()->user()->name }}
+-        </h1>
+-        <p class="mt-1 text-slate-600">
+-            Pantau kos dan ketersediaan kamar Anda.
+-        </p>
+-    </div>
+-</section>
+-
+-{{-- Statistik --}}
+-<div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+-    <div class="kp-kartu border-t-4 border-t-brand-700 p-4">
+-        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Tingkat okupansi</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">{{ $okupansi }}%</p>
+-        <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow="{{ $okupansi }}" aria-valuemin="0" aria-valuemax="100">
+-            <div class="h-full rounded-full bg-brand-700" style="width: {{ $okupansi }}%"></div>
++<div class="space-y-6">
++
++    {{-- HEADER --}}
++    <section class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
++        <div>
++            <p class="text-sm font-semibold text-brand-700">
++                Dashboard Pemilik
++            </p>
++
++            <h1 class="mt-1 text-2xl font-bold text-slate-900">
++                Selamat datang, {{ auth()->user()->name }}
++            </h1>
++
++            <p class="mt-1 text-sm text-slate-500">
++                Pantau pengelolaan kos Anda melalui halaman ini.
++            </p>
+         </div>
+-    </div>
+-    <div class="kp-kartu border-t-4 border-t-brand-600 p-4">
+-        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Kamar siap huni</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">{{ $perStatus['tersedia'] ?? 0 }} <span class="text-base font-bold">kamar</span></p>
+-        <p class="mt-1 text-xs text-brand-700">Potensi Rp {{ number_format($potensi, 0, ',', '.') }} / bulan</p>
+-    </div>
+-    <div class="kp-kartu border-t-4 border-t-amber-500 p-4">
+-        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Kamar dipesan</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">{{ $perStatus['dipesan'] ?? 0 }} <span class="text-base font-bold">kamar</span></p>
+-        <p class="mt-1 text-xs text-amber-700">Perlu konfirmasi pemilik</p>
+-    </div>
+-    <div class="kp-kartu border-t-4 border-t-brand-200 p-4">
+-        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Estimasi omzet</p>
+-        <p class="mt-1 text-2xl font-extrabold text-slate-900">Rp {{ number_format($omzet, 0, ',', '.') }}</p>
+-        <p class="mt-1 text-xs text-slate-500">{{ $totalKos }} kos ({{ $kosAktif }} aktif) ┬╖ {{ $totalKamar }} kamar</p>
+-    </div>
+-</div>
+ 
+-<div class="mt-4 grid gap-4 lg:grid-cols-5">
+-    {{-- Denah status kamar --}}
+-    <section class="kp-kartu p-5 lg:col-span-3">
+-        <h2 class="font-bold text-slate-900">Status Kamar</h2>
+-        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+-            @foreach (['tersedia' => 'Tersedia', 'terisi' => 'Terisi', 'dipesan' => 'Dipesan', 'nonaktif' => 'Nonaktif'] as $k => $t)
+-                <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded {{ explode(' ', $warna[$k])[0] }} ring-1 ring-slate-200"></span>{{ $t }}</span>
+-            @endforeach
++        <a href="{{ route('pemilik.kos.index') }}"
++            class="inline-flex items-center justify-center rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-800">
++            Kelola Kos
++        </a>
++    </section>
++
++    {{-- STATISTIK --}}
++    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
++
++        {{-- TOTAL KOS --}}
++        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++            <p class="text-sm font-medium text-slate-500">
++                Total Kos
++            </p>
++
++            <p class="mt-3 text-3xl font-bold text-slate-900">
++                {{ $totalKos }}
++            </p>
++
++            <p class="mt-1 text-xs text-slate-500">
++                {{ $kosAktif }} kos aktif
++            </p>
++        </div>
++
++        {{-- TOTAL KAMAR --}}
++        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++            <p class="text-sm font-medium text-slate-500">
++                Total Kamar
++            </p>
++
++            <p class="mt-3 text-3xl font-bold text-slate-900">
++                {{ $totalKamar }}
++            </p>
++
++            <p class="mt-1 text-xs text-slate-500">
++                Seluruh kamar
++            </p>
++        </div>
++
++        {{-- KAMAR TERSEDIA --}}
++        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++            <p class="text-sm font-medium text-slate-500">
++                Kamar Tersedia
++            </p>
++
++            <p class="mt-3 text-3xl font-bold text-slate-900">
++                {{ $perStatus['tersedia'] ?? 0 }}
++            </p>
++
++            <p class="mt-1 text-xs text-slate-500">
++                Siap disewakan
++            </p>
++        </div>
++
++        {{-- KAMAR TERISI --}}
++        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++            <p class="text-sm font-medium text-slate-500">
++                Kamar Terisi
++            </p>
++
++            <p class="mt-3 text-3xl font-bold text-slate-900">
++                {{ $perStatus['terisi'] ?? 0 }}
++            </p>
++
++            <p class="mt-1 text-xs text-slate-500">
++                Sedang ditempati
++            </p>
+         </div>
+ 
+-        @if ($denah->isEmpty())
+-            <p class="mt-6 rounded-xl bg-surface px-4 py-8 text-center text-sm text-slate-600">Belum ada kamar. Tambahkan kamar dari halaman detail kos.</p>
+-        @else
+-            <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+-                @foreach ($denah as $kamar)
+-                    <a href="{{ route('pemilik.kamar.edit', $kamar->id) }}" class="rounded-xl p-3 transition hover:opacity-90 {{ $warna[$kamar->status_kamar] }}">
+-                        <p class="text-lg font-extrabold">{{ $kamar->nomor_kamar }}</p>
+-                        <p class="truncate text-xs font-semibold opacity-80">{{ $kamar->kos->nama_kos }}</p>
+-                        <p class="mt-1 text-xs capitalize opacity-90">{{ $kamar->status_kamar }}</p>
+-                    </a>
+-                @endforeach
+-            </div>
+-        @endif
+     </section>
+ 
+-    {{-- Kos terbaru --}}
+-    <section class="kp-kartu p-5 lg:col-span-2">
+-        <div class="flex items-center justify-between">
+-            <h2 class="font-bold text-slate-900">Kos Saya</h2>
+-            <a href="{{ route('pemilik.kos.index') }}" class="text-sm font-semibold text-brand-700 hover:text-brand-800">Lihat semua</a>
++    {{-- DAFTAR KOS --}}
++    <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++
++        <div class="mb-4 flex items-center justify-between">
++            <div>
++                <h2 class="text-lg font-bold text-slate-900">
++                    Kos Saya
++                </h2>
++
++                <p class="mt-1 text-sm text-slate-500">
++                    Daftar kos yang sedang Anda kelola.
++                </p>
++            </div>
++
++            <a href="{{ route('pemilik.kos.index') }}"
++                class="text-sm font-semibold text-brand-700 transition hover:text-brand-800">
++                Lihat semua
++                <i class="fa-solid fa-arrow-right ml-1"></i>
++            </a>
+         </div>
+ 
+         @forelse ($kosTerbaru as $kos)
+-            <a href="{{ route('pemilik.kos.show', $kos->id) }}" class="mt-3 block rounded-xl bg-surface p-3 transition hover:bg-brand-100">
+-                <div class="flex items-start justify-between gap-2">
+-                    <p class="font-bold text-slate-900">{{ $kos->nama_kos }}</p>
++            <a href="{{ route('pemilik.kos.show', $kos->id) }}"
++                class="flex flex-col gap-3 border-b border-slate-100 py-4 last:border-0 transition hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between sm:px-3">
++
++                <div>
++                    <h3 class="font-semibold text-slate-900">
++                        {{ $kos->nama_kos }}
++                    </h3>
++
++                    <p class="mt-1 text-sm text-slate-500">
++                        Kos {{ $kos->jenis_kos }}
++                    </p>
++                </div>
++
++                <div class="flex items-center gap-5">
++                    <div>
++                        <p class="text-xs text-slate-500">
++                            Jumlah kamar
++                        </p>
++
++                        <p class="mt-1 text-sm font-semibold text-slate-800">
++                            {{ $kos->kamar_count }} kamar
++                        </p>
++                    </div>
++
+                     @include('partials.status', ['nilai' => $kos->status_kos])
++
++                    <i class="fa-solid fa-chevron-right text-xs text-slate-400"></i>
+                 </div>
+-                <p class="mt-1 text-xs capitalize text-slate-500">Kos {{ $kos->jenis_kos }} ┬╖ {{ $kos->kamar_count }} kamar</p>
+             </a>
+         @empty
+-            <p class="mt-4 rounded-xl bg-surface px-4 py-8 text-center text-sm text-slate-600">Belum ada kos.</p>
++            <div class="py-10 text-center">
++                <p class="font-semibold text-slate-800">
++                    Belum ada kos
++                </p>
++
++                <p class="mt-1 text-sm text-slate-500">
++                    Anda belum memiliki data kos.
++                </p>
++
++                <a href="{{ route('pemilik.kos.index') }}"
++                    class="mt-3 inline-block text-sm font-semibold text-brand-700 hover:underline">
++                    Tambah Kos
++                </a>
++            </div>
+         @endforelse
++
+     </section>
++
++    {{-- STATUS KAMAR --}}
++    <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
++
++        <div class="mb-5">
++            <h2 class="text-lg font-bold text-slate-900">
++                Status Kamar
++            </h2>
++
++            <p class="mt-1 text-sm text-slate-500">
++                Ringkasan kondisi kamar di seluruh kos Anda.
++            </p>
++        </div>
++
++        @php
++            $statusKamar = [
++                'tersedia' => ['Tersedia', 'bg-emerald-500'],
++                'terisi' => ['Terisi', 'bg-brand-700'],
++                'dipesan' => ['Dipesan', 'bg-amber-500'],
++                'nonaktif' => ['Nonaktif', 'bg-slate-400'],
++            ];
++        @endphp
++
++        <div class="space-y-5">
++
++            @foreach ($statusKamar as $key => $item)
++
++                @php
++                    $jumlah = (int) ($perStatus[$key] ?? 0);
++
++                    $persentase = $totalKamar > 0
++                        ? ($jumlah / $totalKamar) * 100
++                        : 0;
++                @endphp
++
++                <div>
++                    <div class="mb-2 flex items-center justify-between text-sm">
++                        <span class="font-medium text-slate-700">
++                            {{ $item[0] }}
++                        </span>
++
++                        <span class="font-semibold text-slate-900">
++                            {{ $jumlah }} kamar
++                        </span>
++                    </div>
++
++                    <div class="h-2 overflow-hidden rounded-full bg-slate-100">
++                        <div
++                            class="{{ $item[1] }} h-full rounded-full"
++                            style="width: {{ $persentase }}%">
++                        </div>
++                    </div>
++                </div>
++
++            @endforeach
++
++        </div>
++    </section>
++
+ </div>
+ @endsection
+diff --git a/resources/views/profil/edit.blade.php b/resources/views/profil/edit.blade.php
+index f5519ea..f9c1360 100644
+--- a/resources/views/profil/edit.blade.php
++++ b/resources/views/profil/edit.blade.php
+@@ -1,7 +1,7 @@
+-{{-- Pencari memakai layout publik, pemilik dan admin memakai layout dasbor. --}}
++
+ @extends(auth()->user()->isPencari() ? 'layouts.app' : 'layouts.dashboard')
+ 
+-@section('title', 'Profil ΓÇö KOSPOINT')
++@section('title', 'Profil Saya - KOSPOINT')
+ 
+ @section('content')
+ @php
+@@ -11,128 +11,287 @@
+         'super_admin' => 'Super Admin',
+         default => 'Pencari Kos',
+     };
+-    $pembungkus = $pengguna->isPencari() ? 'mx-auto max-w-3xl px-4 py-8' : '';
++
++    $pembungkus = $pengguna->isPencari()
++        ? 'mx-auto max-w-5xl px-4 py-8'
++        : 'mx-auto max-w-5xl';
+ @endphp
+ 
+ <div class="{{ $pembungkus }}">
+-    @if ($pengguna->isPencari())
+-        @include('partials.flash')
+-    @endif
+-
+-    <x-halaman-judul judul="Profil Saya" sub="Kelola data diri dan keamanan akun." />
+-
+-    <div class="max-w-3xl space-y-4">
+-        <section class="kp-kartu flex items-center gap-4 p-5">
+-            <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-700 text-xl font-extrabold text-white" aria-hidden="true">{{ mb_strtoupper(mb_substr($pengguna->name, 0, 1)) }}</span>
+-            <div class="min-w-0">
+-                <p class="truncate text-lg font-extrabold text-slate-900">{{ $pengguna->name }}</p>
+-                <p class="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+-                    {{ $namaPeran }} @include('partials.status', ['nilai' => $pengguna->status_akun])
+-                </p>
++
++    {{-- JUDUL HALAMAN --}}
++    <div class="mb-6">
++        <h1 class="text-2xl font-bold text-slate-900">Profil Saya</h1>
++        <p class="mt-1 text-sm text-slate-500">
++            Kelola informasi pribadi dan keamanan akun KOSPOINT.
++        </p>
++    </div>
++
++{{-- IDENTITAS PENGGUNA --}}
++<section class="mb-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
++    <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-5">
++        {{-- AVATAR INISIAL --}}
++        <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-brand-100 text-2xl font-bold text-brand-800">
++            {{ mb_strtoupper(mb_substr($pengguna->name, 0, 1)) }}
++        </div>
++
++        <div>
++            <p class="text-xl font-bold text-slate-900">
++                {{ $pengguna->name }}
++            </p>
++
++            <p class="mt-1 text-sm text-slate-500">
++                {{ $pengguna->email }}
++            </p>
++
++            <div class="mt-2">
++                <span class="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
++                    {{ $namaPeran }}
++                </span>
+             </div>
+-        </section>
++        </div>
++    </div>
++</section>
++
+ 
+-        <form action="{{ route('profil.update') }}" method="POST" class="kp-kartu p-5">
+-            @csrf
+-            @method('PUT')
+-            <h2 class="mb-4 font-bold text-slate-900">Data diri</h2>
+-            <div class="grid gap-4 sm:grid-cols-2">
+-                <x-field name="name" label="Nama" required :value="$pengguna->name" class="sm:col-span-2" />
+-                <x-field name="email" label="Email" type="email" required :value="$pengguna->email" />
+-                <x-field name="nomor_hp" label="Nomor HP" type="tel" :value="$pengguna->nomor_hp" />
++    {{-- FORM PROFIL DAN KEAMANAN --}}
++    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
++
++        {{-- INFORMASI PRIBADI --}}
++        <section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
++
++            <div class="mb-5">
++                <h2 class="text-lg font-bold text-slate-900">
++                    Informasi Pribadi
++                </h2>
++                <p class="mt-1 text-sm text-slate-500">
++                    Perbarui informasi akun kamu.
++                </p>
+             </div>
+-            <div class="mt-5 flex justify-end"><button class="kp-tombol">Simpan Profil</button></div>
+-        </form>
+-
+-
+-<form action="{{ route('profil.password') }}" method="POST" class="kp-kartu p-5">
+-    @csrf
+-    @method('PUT')
+-
+-    <h2 class="mb-4 font-bold text-slate-900">Ganti password</h2>
+-
+-    <div class="grid gap-4 sm:grid-cols-2">
+-        @foreach ([
+-            'current_password' => [
+-                'label' => 'Password saat ini',
+-                'autocomplete' => 'current-password',
+-                'hint' => null,
+-            ],
+-            'password' => [
+-                'label' => 'Password baru',
+-                'autocomplete' => 'new-password',
+-                'hint' => 'Minimal 6 karakter.',
+-            ],
+-            'password_confirmation' => [
+-                'label' => 'Konfirmasi password baru',
+-                'autocomplete' => 'new-password',
+-                'hint' => null,
+-            ],
+-        ] as $field => $config)
+-            <div class="{{ $field === 'current_password' ? 'sm:col-span-2' : '' }}">
+-                <label for="{{ $field }}" class="kp-label">
+-                    {{ $config['label'] }} <span class="text-red-500">*</span>
+-                </label>
+-
+-                <div class="relative">
++
++            <form action="{{ route('profil.update') }}" method="POST" class="space-y-4">
++                @csrf
++                @method('PUT')
++
++                <div>
++                    <label for="name" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Nama lengkap
++                    </label>
++                    <input
++                        type="text"
++                        id="name"
++                        name="name"
++                        value="{{ old('name', $pengguna->name) }}"
++                        required
++                        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
++                    >
++                    @error('name')
++                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
++                    @enderror
++                </div>
++
++                <div>
++                    <label for="email" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Email
++                    </label>
+                     <input
+-                        id="{{ $field }}"
+-                        name="{{ $field }}"
+-                        type="password"
++                        type="email"
++                        id="email"
++                        name="email"
++                        value="{{ old('email', $pengguna->email) }}"
+                         required
+-                        autocomplete="{{ $config['autocomplete'] }}"
+-                        class="kp-input pr-12 @error($field, 'password') border-red-400 @enderror"
++                        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                     >
++                    @error('email')
++                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
++                    @enderror
++                </div>
+ 
++                <div>
++                    <label for="nomor_hp" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Nomor HP
++                    </label>
++                    <input
++                        type="text"
++                        id="nomor_hp"
++                        name="nomor_hp"
++                        value="{{ old('nomor_hp', $pengguna->nomor_hp) }}"
++                        placeholder="Contoh: 08xxxxxxxxxx"
++                        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
++                    >
++                    @error('nomor_hp')
++                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
++                    @enderror
++                </div>
++
++                <div class="border-t border-slate-100 pt-4">
+                     <button
+-                        type="button"
+-                        onclick="togglePassword('{{ $field }}', this)"
+-                        class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-brand-700"
+-                        aria-label="Tampilkan password"
+-                        title="Tampilkan password"
++                        type="submit"
++                        class="w-full rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 sm:w-auto"
+                     >
+-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"
+-                             viewBox="0 0 24 24" fill="none" stroke="currentColor"
+-                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+-                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+-                            <circle cx="12" cy="12" r="3"/>
+-                        </svg>
++                        Simpan Perubahan
+                     </button>
+                 </div>
++            </form>
++        </section>
+ 
+-                @if ($config['hint'])
+-                    <p class="mt-1 text-xs text-slate-500">{{ $config['hint'] }}</p>
+-                @endif
++        {{-- KEAMANAN AKUN --}}
++        <section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+ 
+-                @error($field, 'password')
+-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+-                @enderror
++            <div class="mb-5">
++                <h2 class="text-lg font-bold text-slate-900">
++                    Keamanan Akun
++                </h2>
++                <p class="mt-1 text-sm text-slate-500">
++                    Ubah password untuk menjaga keamanan akun.
++                </p>
+             </div>
+-        @endforeach
+-    </div>
+ 
+-    <div class="mt-5 flex justify-end">
+-        <button type="submit" class="kp-tombol">Ganti Password</button>
++            <form action="{{ route('profil.password') }}" method="POST" class="space-y-4">
++                @csrf
++                @method('PUT')
++
++                {{-- PASSWORD LAMA --}}
++                <div>
++                    <label for="password_lama" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Password lama
++                    </label>
++
++                    <div class="relative">
++                        <input
++                            type="password"
++                            id="password_lama"
++                            name="password_lama"
++                            required
++                            autocomplete="current-password"
++                            class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 pr-12 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
++                        >
++
++                        <button
++                            type="button"
++                            onclick="togglePassword('password_lama', this)"
++                            class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-brand-700"
++                            aria-label="Tampilkan password"
++                            aria-pressed="false"
++                        >
++                            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
++                                <path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
++                                <circle cx="12" cy="12" r="3"/>
++                            </svg>
++                        </button>
++                    </div>
++
++                    @error('password_lama')
++                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
++                    @enderror
++                </div>
++
++                {{-- PASSWORD BARU --}}
++                <div>
++                    <label for="password_baru" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Password baru
++                    </label>
++
++                    <div class="relative">
++                        <input
++                            type="password"
++                            id="password_baru"
++                            name="password_baru"
++                            required
++                            minlength="8"
++                            autocomplete="new-password"
++                            class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 pr-12 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
++                        >
++
++                        <button
++                            type="button"
++                            onclick="togglePassword('password_baru', this)"
++                            class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-brand-700"
++                            aria-label="Tampilkan password"
++                            aria-pressed="false"
++                        >
++                            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
++                                <path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
++                                <circle cx="12" cy="12" r="3"/>
++                            </svg>
++                        </button>
++                    </div>
++
++                    @error('password_baru')
++                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
++                    @enderror
++                </div>
++
++                {{-- KONFIRMASI PASSWORD --}}
++                <div>
++                    <label for="password_baru_confirmation" class="mb-1.5 block text-sm font-semibold text-slate-700">
++                        Konfirmasi password baru
++                    </label>
++
++                    <div class="relative">
++                        <input
++                            type="password"
++                            id="password_baru_confirmation"
++                            name="password_baru_confirmation"
++                            required
++                            minlength="8"
++                            autocomplete="new-password"
++                            class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 pr-12 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
++                        >
++
++                        <button
++                            type="button"
++                            onclick="togglePassword('password_baru_confirmation', this)"
++                            class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-brand-700"
++                            aria-label="Tampilkan password"
++                            aria-pressed="false"
++                        >
++                            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
++                                <path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
++                                <circle cx="12" cy="12" r="3"/>
++                            </svg>
++                        </button>
++                    </div>
++                </div>
++
++                <div class="border-t border-slate-100 pt-4">
++                    <button
++                        type="submit"
++                        class="w-full rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 sm:w-auto"
++                    >
++                        Ubah Password
++                    </button>
++                </div>
++            </form>
++        </section>
++
+     </div>
+-</form>
++</div>
+ 
+ <script>
+     function togglePassword(id, button) {
+         const input = document.getElementById(id);
+-        const tampil = input.type === 'password';
++        const sedangTerlihat = input.type === 'text';
+ 
+-        input.type = tampil ? 'text' : 'password';
++        input.type = sedangTerlihat ? 'password' : 'text';
++
++        button.setAttribute('aria-pressed', String(!sedangTerlihat));
+         button.setAttribute(
+             'aria-label',
+-            tampil ? 'Sembunyikan password' : 'Tampilkan password'
+-        );
+-        button.setAttribute(
+-            'title',
+-            tampil ? 'Sembunyikan password' : 'Tampilkan password'
++            sedangTerlihat ? 'Tampilkan password' : 'Sembunyikan password'
+         );
++
++        button.innerHTML = sedangTerlihat
++            ? `<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
++                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
++                    <circle cx="12" cy="12" r="3"/>
++               </svg>`
++            : `<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
++                    <path d="m3 3 18 18"/>
++                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
++                    <path d="M9.9 5.2A11.5 11.5 0 0 1 12 5c6.4 0 10 7 10 7a14 14 0 0 1-3 3.7"/>
++                    <path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.3 0 2.5-.3 3.6-.8"/>
++               </svg>`;
+     }
+ </script>
+-
+-    </div>
+-</div>
+ @endsection
+diff --git a/resources/views/super_admin/dashboard.blade.php b/resources/views/super_admin/dashboard.blade.php
+index b9e9bf7..60535bc 100644
+--- a/resources/views/super_admin/dashboard.blade.php
++++ b/resources/views/super_admin/dashboard.blade.php
+@@ -4,111 +4,172 @@
+ @section('title', 'Dashboard Super Admin ΓÇö KOSPOINT')
+ 
+ @section('content')
+-{{-- HEADER --}}
+-<section class="kp-kartu p-5 md:p-6">
+-    <p class="kp-lencana">Panel Super Admin</p>
+-    <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
++
++{{-- Judul halaman --}}
++<div class="mb-6">
++    <p class="text-sm font-medium text-brand-700">Dashboard</p>
++    <h1 class="mt-1 text-2xl font-bold text-slate-900">
+         Selamat datang, {{ auth()->user()->name }}
+     </h1>
+-    <p class="mt-1 text-slate-600">
+-        Pantau dan kelola seluruh aktivitas KOSPOINT.
++    <p class="mt-1 text-sm text-slate-500">
++        Berikut ringkasan data dan aktivitas pada sistem KOSPOINT.
+     </p>
+-</section>
++</div>
++
++{{-- Statistik utama --}}
++<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+ 
+-<div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+-    <div class="kp-kartu border-t-4 border-t-brand-700 p-4">
+-        <p class="text-sm text-slate-500">Total pengguna</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">
++    <div class="rounded-xl border border-slate-200 bg-white p-5">
++        <p class="text-sm text-slate-500">Total Pengguna</p>
++        <p class="mt-2 text-3xl font-bold text-slate-900">
+             {{ $penggunaPerRole->sum() }}
+         </p>
++        <p class="mt-2 text-xs text-slate-500">Seluruh akun terdaftar</p>
+     </div>
+ 
+-    <div class="kp-kartu border-t-4 border-t-blue-500 p-4">
++    <div class="rounded-xl border border-slate-200 bg-white p-5">
+         <p class="text-sm text-slate-500">Total Admin</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">
++        <p class="mt-2 text-3xl font-bold text-slate-900">
+             {{ $penggunaPerRole['admin'] ?? 0 }}
+         </p>
++        <p class="mt-2 text-xs text-slate-500">Akun dengan peran admin</p>
+     </div>
+ 
+-    <div class="kp-kartu border-t-4 border-t-brand-600 p-4">
+-        <p class="text-sm text-slate-500">Total kos</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">
++    <div class="rounded-xl border border-slate-200 bg-white p-5">
++        <p class="text-sm text-slate-500">Total Kos</p>
++        <p class="mt-2 text-3xl font-bold text-slate-900">
+             {{ $totalKos }}
+         </p>
+-        <p class="mt-1 text-xs text-brand-700">
+-            {{ $kosPerStatus['aktif'] ?? 0 }} aktif
++        <p class="mt-2 text-xs text-green-700">
++            {{ $kosPerStatus['aktif'] ?? 0 }} kos aktif
+         </p>
+     </div>
+ 
+-    <div class="kp-kartu border-t-4 border-t-amber-500 p-4">
+-        <p class="text-sm text-slate-500">Total kamar</p>
+-        <p class="mt-1 text-3xl font-extrabold text-slate-900">
++    <div class="rounded-xl border border-slate-200 bg-white p-5">
++        <p class="text-sm text-slate-500">Total Kamar</p>
++        <p class="mt-2 text-3xl font-bold text-slate-900">
+             {{ $totalKamar }}
+         </p>
++        <p class="mt-2 text-xs text-slate-500">Seluruh kamar terdaftar</p>
+     </div>
++
+ </div>
+ 
+-<div class="mt-4 grid gap-4 lg:grid-cols-2">
+-    <section class="kp-kartu p-5">
+-        <div class="flex items-center justify-between">
+-            <h2 class="font-bold text-slate-900">Pengguna Terbaru</h2>
++{{-- Ringkasan pengguna --}}
++<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
++    <div class="mb-4">
++        <h2 class="font-bold text-slate-900">Ringkasan Pengguna</h2>
++        <p class="mt-1 text-sm text-slate-500">
++            Jumlah akun berdasarkan peran pengguna.
++        </p>
++    </div>
++
++  <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
++    <div class="rounded-lg bg-slate-50 p-4">
++        <p class="text-sm text-slate-500">Pencari Kos</p>
++        <p class="mt-1 text-xl font-bold text-slate-900">
++            {{ $penggunaPerRole['pencari'] ?? 0 }}
++        </p>
++    </div>
++
++    <div class="rounded-lg bg-slate-50 p-4">
++        <p class="text-sm text-slate-500">Pemilik Kos</p>
++        <p class="mt-1 text-xl font-bold text-slate-900">
++            {{ $penggunaPerRole['pemilik'] ?? 0 }}
++        </p>
++    </div>
++
++    <div class="rounded-lg bg-slate-50 p-4">
++        <p class="text-sm text-slate-500">Super Admin</p>
++        <p class="mt-1 text-xl font-bold text-slate-900">
++            {{ $penggunaPerRole['super_admin'] ?? 0 }}
++        </p>
++    </div>
++</div>
++</section>
++
++{{-- Data terbaru --}}
++<div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
++
++    {{-- Pengguna terbaru --}}
++    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
++        <div class="flex items-center justify-between border-b border-slate-100 p-5">
++            <div>
++                <h2 class="font-bold text-slate-900">Pengguna Terbaru</h2>
++                <p class="mt-1 text-xs text-slate-500">
++                    Akun yang terakhir terdaftar.
++                </p>
++            </div>
++
+             <a href="{{ route('admin.pengguna.index') }}"
+-               class="text-sm font-semibold text-brand-700">
++               class="text-sm font-semibold text-brand-700 hover:underline">
+                 Lihat semua
+             </a>
+         </div>
+ 
+-        <ul class="mt-3 divide-y divide-slate-100">
++        <ul class="divide-y divide-slate-100">
+             @forelse ($penggunaTerbaru as $u)
+-                <li class="flex items-center justify-between gap-3 py-2.5">
++                <li class="flex items-center justify-between gap-3 px-5 py-4">
+                     <div class="min-w-0">
+-                        <p class="truncate font-semibold text-slate-900">
++                        <p class="truncate text-sm font-semibold text-slate-800">
+                             {{ $u->name }}
+                         </p>
+-                        <p class="truncate text-xs text-slate-500">
++                        <p class="mt-1 truncate text-xs text-slate-500">
+                             {{ $u->email }}
+                         </p>
+                     </div>
++
+                     @include('partials.status', ['nilai' => $u->role])
+                 </li>
+             @empty
+-                <li class="py-6 text-center text-sm text-slate-600">
++                <li class="px-5 py-8 text-center text-sm text-slate-500">
+                     Belum ada pengguna.
+                 </li>
+             @endforelse
+         </ul>
+     </section>
+ 
+-    <section class="kp-kartu p-5">
+-        <div class="flex items-center justify-between">
+-            <h2 class="font-bold text-slate-900">Kos Terbaru</h2>
++    {{-- Kos terbaru --}}
++    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
++        <div class="flex items-center justify-between border-b border-slate-100 p-5">
++            <div>
++                <h2 class="font-bold text-slate-900">Kos Terbaru</h2>
++                <p class="mt-1 text-xs text-slate-500">
++                    Data kos yang terakhir ditambahkan.
++                </p>
++            </div>
++
+             <a href="{{ route('admin.kos.index') }}"
+-               class="text-sm font-semibold text-brand-700">
++               class="text-sm font-semibold text-brand-700 hover:underline">
+                 Lihat semua
+             </a>
+         </div>
+ 
+-        <ul class="mt-3 divide-y divide-slate-100">
++        <ul class="divide-y divide-slate-100">
+             @forelse ($kosTerbaru as $kos)
+-                <li class="flex items-center justify-between gap-3 py-2.5">
++                <li class="flex items-center justify-between gap-3 px-5 py-4">
+                     <div class="min-w-0">
+                         <a href="{{ route('admin.kos.show', $kos->id) }}"
+-                           class="block truncate font-semibold text-slate-900">
++                           class="block truncate text-sm font-semibold text-slate-800 hover:text-brand-700">
+                             {{ $kos->nama_kos }}
+                         </a>
+-                        <p class="truncate text-xs text-slate-500">
++
++                        <p class="mt-1 truncate text-xs text-slate-500">
+                             {{ $kos->pemilik?->name ?? '-' }}
+                             ┬╖ {{ $kos->kamar_count }} kamar
+                         </p>
+                     </div>
++
+                     @include('partials.status', ['nilai' => $kos->status_kos])
+                 </li>
+             @empty
+-                <li class="py-6 text-center text-sm text-slate-600">
++                <li class="px-5 py-8 text-center text-sm text-slate-500">
+                     Belum ada kos.
+                 </li>
+             @endforelse
+         </ul>
+     </section>
++
+ </div>
++
+ @endsection
+diff --git a/routes/web.php b/routes/web.php
+index a803573..d9043b4 100644
+--- a/routes/web.php
++++ b/routes/web.php
+@@ -131,6 +131,20 @@
+ 
+     Route::post('/login', [AuthController::class, 'login'])
+         ->name('login.store');
++
++    // LUPA PASSWORD
++    Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])
++        ->name('password.request');
++
++    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])
++        ->name('password.email');
++
++    // RESET PASSWORD
++    Route::get('/reset-password', [AuthController::class, 'showResetPassword'])
++        ->name('password.reset');
++
++    Route::post('/reset-password', [AuthController::class, 'resetPassword'])
++        ->name('password.update');
+ });
+ 
+ // AREA PENGGUNA LOGIN
+@@ -167,11 +181,22 @@
+         Route::get('/profil', [ProfilController::class, 'edit'])
+             ->name('profil.edit');
+ 
++        Route::get('/tes-admin-type', function () {
++    return response()->json([
++        'id' => auth()->id(),
++        'name' => auth()->user()->name,
++        'role' => auth()->user()->role,
++        'admin_type' => auth()->user()->admin_type,
++    ]);
++});
++
+         Route::put('/profil', [ProfilController::class, 'update'])
+             ->name('profil.update');
+ 
+         Route::put('/profil/password', [ProfilController::class, 'password'])
+             ->name('profil.password');
++Route::post('/profil/foto', [ProfilController::class, 'photo'])
++    ->name('profil.photo');
+     });
+ 
+     // DASHBOARD
+@@ -188,6 +213,26 @@
+     Route::get('/super-admin/dashboard', [DashboardController::class, 'superAdmin'])
+         ->middleware('role:super_admin')->name('super_admin.dashboard');
+ 
++// SUPER ADMIN: MONITORING DATA
++Route::middleware('role:super_admin')
++    ->prefix('super-admin')->name('super_admin.')
++    ->group(function () {
++        Route::get('/booking', [BookingController::class, 'superAdminIndex'])
++            ->name('booking.index');
++
++        Route::get('/sewa', [RentalController::class, 'superAdminIndex'])
++            ->name('rental.index');
++
++        Route::get('/pembayaran', [PaymentController::class, 'adminIndex'])
++            ->name('payments.index');
++
++        Route::get('/laporan', [ReportController::class, 'adminIndex'])
++            ->name('reports.index');
++
++        Route::get('/ulasan', [ReviewController::class, 'adminIndex'])
++            ->name('reviews.index');
++    });
++
+     // ADMIN: PENGELOLAAN PENGGUNA
+     Route::middleware('role:admin,super_admin')
+         ->prefix('admin')->name('admin.')
+@@ -347,3 +392,95 @@
+                 ->name('reviews.update');
+         });
+ });
++
++
++Route::get('/_tes-express', function () {
++    abort_unless(
++        in_array(request()->ip(), ['127.0.0.1', '::1']),
++        404
++    );
++
++    try {
++        $response = \Illuminate\Support\Facades\Http::baseUrl(
++            rtrim(config('services.express_api.base_url'), '/')
++        )
++            ->timeout(15)
++            ->acceptJson()
++            ->asJson()
++            ->post('/api/auth/login', [
++                'email' => 'tes@example.com',
++                'password' => 'password-salah',
++            ]);
++
++        return response()->json([
++            'status' => $response->status(),
++            'response' => $response->json(),
++        ]);
++    } catch (\Illuminate\Http\Client\ConnectionException $e) {
++        return response()->json([
++            'error' => $e->getMessage(),
++        ], 500);
++    }
++});
++
++
++Route::get('/_tes-php', function () {
++    abort_unless(
++        in_array(request()->ip(), ['127.0.0.1', '::1']),
++        404
++    );
++
++    return response()->json([
++        'php_version' => PHP_VERSION,
++        'php_sapi' => PHP_SAPI,
++        'php_binary' => PHP_BINARY,
++        'php_ini' => php_ini_loaded_file(),
++        'openssl_version' => defined('OPENSSL_VERSION_TEXT')
++            ? OPENSSL_VERSION_TEXT
++            : null,
++        'openssl_cafile' => ini_get('openssl.cafile'),
++        'curl_cainfo' => ini_get('curl.cainfo'),
++        'curl_version' => curl_version()['version'] ?? null,
++        'curl_ssl_version' => curl_version()['ssl_version'] ?? null,
++    ]);
++});
++
++
++Route::get('/_tes-curl-browser', function () {
++    abort_unless(
++        in_array(request()->ip(), ['127.0.0.1', '::1']),
++        404
++    );
++
++    $ch = curl_init(
++        rtrim(config('services.express_api.base_url'), '/') .
++        '/api/auth/login'
++    );
++
++    curl_setopt_array($ch, [
++        CURLOPT_RETURNTRANSFER => true,
++        CURLOPT_POST => true,
++        CURLOPT_HTTPHEADER => [
++            'Content-Type: application/json',
++            'Accept: application/json',
++        ],
++        CURLOPT_POSTFIELDS => json_encode([
++            'email' => 'tes@example.com',
++            'password' => 'password-salah',
++        ]),
++        CURLOPT_TIMEOUT => 15,
++    ]);
++
++    $response = curl_exec($ch);
++
++    $result = [
++        'curl_errno' => curl_errno($ch),
++        'curl_error' => curl_error($ch),
++        'http_status' => curl_getinfo($ch, CURLINFO_HTTP_CODE),
++        'response' => $response,
++    ];
++
++    curl_close($ch);
++
++    return response()->json($result);
++});
