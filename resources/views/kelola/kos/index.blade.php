@@ -1,4 +1,4 @@
-@extends('layouts.dashboard')
+﻿@extends('layouts.dashboard')
 
 @section('title', ($prefix === 'admin' ? 'Manajemen Kos' : 'Kos Saya').' — KOSPOINT')
 
@@ -80,8 +80,8 @@
                 </div>
                 <p class="mt-1 text-sm text-slate-500">{{ $item->alamat }}</p>
                 <p class="mt-2 text-sm text-slate-600">
-                    <span class="capitalize">{{ $item->jenis_kos }}</span> · {{ $item->kamar_count }} kamar
-                    @if ($prefix === 'admin') · {{ $item->pemilik?->name ?? '-' }} @endif
+                    <span class="capitalize">{{ $item->jenis_kos }}</span> Â· {{ $item->kamar_count }} kamar
+                    @if ($prefix === 'admin') Â· {{ $item->pemilik?->name ?? '-' }} @endif
                 </p>
                 <div class="mt-3">
                     @include('partials.aksi-baris', [
@@ -95,6 +95,6 @@
         @endforeach
     </div>
 
-    <div class="mt-4">{{ $kos->links() }}</div>
 @endif
 @endsection
+

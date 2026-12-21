@@ -33,6 +33,23 @@ class RentalController extends Controller
         return view('rental.index', compact('rentals'));
     }
 
+// ===== Monitoring Super Admin =====
+
+public function superAdminIndex()
+{
+    abort_unless(Auth::user()->role === 'super_admin', 403);
+
+    $rentals = Rental::with([
+        'pencari',
+        'kamar.kos',
+        'booking',
+    ])
+        ->latest('tanggal_mulai')
+        ->get();
+
+    return view('super-admin.rental.index', compact('rentals'));
+}
+
     public function show(Rental $rental)
     {
         $user = Auth::user();

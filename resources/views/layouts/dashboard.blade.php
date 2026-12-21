@@ -1,4 +1,4 @@
-
+﻿
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -6,16 +6,21 @@
 </head>
 <body class="min-h-screen bg-halaman font-sans text-slate-800 antialiased">
 
-    @php
-        $pengguna = auth()->user();
-        $adalahAdmin = $pengguna->isAdminOrSuperAdmin();
 
-        $routeDashboard = match ($pengguna->role) {
-            'super_admin' => 'super_admin.dashboard',
-            'admin' => 'admin.dashboard',
-            default => 'pemilik.dashboard',
-        };
-    @endphp
+@php
+    $pengguna = auth()->user();
+
+    $adalahSuperAdmin = $pengguna->role === 'super_admin';
+    $adalahAdmin1 = $pengguna->role === 'admin' && $pengguna->admin_type === 'admin1';
+    $adalahAdmin2 = $pengguna->role === 'admin' && $pengguna->admin_type === 'admin2';
+
+    $routeDashboard = match ($pengguna->role) {
+        'super_admin' => 'super_admin.dashboard',
+        'admin' => 'admin.dashboard',
+        default => 'pemilik.dashboard',
+    };
+@endphp
+
 
     <div class="min-h-screen lg:flex">
 
@@ -28,63 +33,81 @@
         <div class="min-w-0 flex-1 lg:ml-64">
 
             {{-- HEADER MOBILE --}}
-            <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-                <div>
-                    @include('partials.logo')
-                </div>
+{{-- HEADER MOBILE --}}
+<header class="sticky top-0 z-30 flex items-center border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+    @include('partials.logo')
+</header>
 
-                <span class="text-sm font-semibold text-slate-600">
-                    {{ $pengguna->name }}
-                </span>
-            </header>
+ 
+{{-- MENU MOBILE --}}
+<nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
 
-            {{-- MENU MOBILE --}}
-            <nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+    <a href="{{ route($routeDashboard) }}"
+       class="shrink-0 rounded-lg bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-800">
+        Ringkasan
+    </a>
 
-                <a href="{{ route($routeDashboard) }}"
-                   class="shrink-0 rounded-lg bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-800">
-                    Ringkasan
-                </a>
+    @if ($adalahSuperAdmin || $adalahAdmin1)
+        <a href="{{ route('admin.pengguna.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Pengguna
+        </a>
 
-                @if ($adalahAdmin)
-                    <a href="{{ route('admin.pengguna.index') }}"
-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                        Pengguna
-                    </a>
+        <a href="{{ route('admin.kos.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Data Kos
+        </a>
 
-                    <a href="{{ route('admin.kos.index') }}"
-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                        Kos & Kamar
-                    </a>
-                @else
-                    <a href="{{ route('pemilik.kos.index') }}"
-                       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                        Kos Saya
-                    </a>
-                @endif
+        <a href="{{ route('admin.kamar.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Data Kamar
+        </a>
 
-                <a href="{{ route('profil.edit') }}"
-                   class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                    Profil
-                </a>
+    @elseif ($adalahAdmin2)
+        <a href="{{ route('admin.payments.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Pembayaran
+        </a>
 
-                <a href="{{ route('beranda') }}"
-                   class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
-                    Beranda
-                </a>
+        <a href="{{ route('admin.reports.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Laporan
+        </a>
 
-                <form action="{{ route('logout') }}" method="POST"
-                      class="shrink-0" data-konfirmasi-logout>
-                    @csrf
-                    <button type="submit"
-                            class="rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">
-                        Keluar
-                    </button>
-                </form>
-            </nav>
+        <a href="{{ route('admin.reviews.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Ulasan
+        </a>
+
+    @else
+        <a href="{{ route('pemilik.kos.index') }}"
+           class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+            Kos Saya
+        </a>
+    @endif
+
+    <a href="{{ route('profil.edit') }}"
+       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+        Profil
+    </a>
+
+    <a href="{{ route('beranda') }}"
+       class="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-brand-50">
+        Beranda
+    </a>
+
+    <form action="{{ route('logout') }}" method="POST" class="shrink-0" data-konfirmasi-logout>
+        @csrf
+        <button type="submit"
+                class="rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">
+            Keluar
+        </button>
+    </form>
+</nav>
+
 
             {{-- ISI HALAMAN --}}
-            <main class="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">
+<main class="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">
                 @include('partials.flash')
                 @yield('content')
             </main>
@@ -202,3 +225,4 @@
 </script>
 
 </html>
+

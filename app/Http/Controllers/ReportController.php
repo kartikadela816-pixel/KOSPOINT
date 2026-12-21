@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Report;
 use App\Models\Notification;
+use App\Models\Report;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -22,13 +22,21 @@ class ReportController extends Controller
     }
 
     /**
+     * Menampilkan form laporan.
+     */
+    public function create()
+    {
+        return view('reports.create');
+    }
+
+    /**
      * Menyimpan laporan baru.
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
             'judul' => ['required', 'string', 'max:255'],
-            'isi_laporan' => ['required', 'string', 'max:5000'],
+            'isi_laporan' => ['required', 'string'],
         ]);
 
         Report::create([
@@ -57,35 +65,30 @@ class ReportController extends Controller
     /**
      * Memperbarui status dan memberikan tanggapan admin.
      */
-
-public function update(Request $request, Report $report)
-{
-    $validated = $request->validate([
-        'status' => ['required', 'in:menunggu,diproses,selesai,ditolak'],
-        'tanggapan' => ['nullable', 'string', 'max:5000'],
-    ]);
-
-    // Simpan status sebelum diperbarui.
-    $statusLama = $report->status;
-
-    // Perbarui status dan tanggapan.
-    $report->update($validated);
-
-    // Kirim notifikasi hanya jika status benar-benar berubah.
-    if ($statusLama !== $report->status) {
-        Notification::create([
-            'id_user' => $report->id_pelapor,
-            'judul' => 'Pembaruan Laporan',
-            'pesan' => 'Status laporan "' .
-                $report->judul . '" telah diperbarui menjadi ' .
-                $report->status . '.',
-            'tipe' => 'laporan',
-            'dibaca' => false,
+    public function update(Request $request, Report $report)
+    {
+        $validated = $request->validate([
+            'status' => ['required', 'in:menunggu,diproses,selesai,ditolak'],
+            'tanggapan' => ['nullable', 'string', 'max:5000'],
         ]);
+
+        $statusLama = $report->status;
+
+        $report->update($validated);
+
+        if ($statusLama !== $report->status) {
+            Notification::create([
+                'id_user' => $report->id_pelapor,
+                'judul' => 'Pembaruan Laporan',
+                'pesan' => 'Status laporan "' .
+                    $report->judul . '" telah diperbarui menjadi ' .
+                    $report->status . '.',
+                'tipe' => 'laporan',
+                'dibaca' => false,
+            ]);
+        }
+
+        return redirect()->route('admin.reports.index')
+            ->with('success', 'Laporan berhasil diperbarui.');
     }
-
-    return redirect()->route('admin.reports.index')
-        ->with('success', 'Laporan berhasil diperbarui.');
-}
-
 }

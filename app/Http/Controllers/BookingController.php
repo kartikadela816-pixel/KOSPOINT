@@ -72,6 +72,19 @@ class BookingController extends Controller
         return back()->with('success', 'Booking dibatalkan.');
     }
 
+// ===== Monitoring Super Admin =====
+
+public function superAdminIndex()
+{
+    abort_unless(Auth::user()->role === 'super_admin', 403);
+
+    $bookings = Booking::with(['pencari', 'kamar.kos', 'rental'])
+        ->latest('tanggal_booking')
+        ->get();
+
+    return view('super-admin.booking.index', compact('bookings'));
+}
+
     // ===== Pemilik =====
 
     public function masuk()

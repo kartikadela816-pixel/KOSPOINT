@@ -24,10 +24,11 @@ class ProfilTest extends TestCase
         ];
 
         foreach ($peran as $role => $namaPeran) {
-            $respons = $this->actingAs($this->buatUser($role))->get(route('profil.edit'))
-                ->assertOk()->assertSee($namaPeran);
+            $respons = $this->actingAs($this->buatUser($role))
+                ->get(route('profil.edit'))
+                ->assertOk()
+                ->assertSee($namaPeran);
 
-            // Selain pencari, label "Pencari Kos" tidak boleh muncul.
             if ($role !== 'pencari') {
                 $respons->assertDontSee('Pencari Kos');
             }
@@ -45,33 +46,54 @@ class ProfilTest extends TestCase
     {
         $user = $this->buatUser('pemilik');
 
-        $this->actingAs($user)->put(route('profil.update'), [
+        $this->actingAs($user)
+            ->from(route('profil.edit'))
+            ->put(route('profil.update'), [
+                'name' => 'Nama Baru',
+                'email' => 'baru@kospoint.test',
+                'nomor_hp' => '081234567890',
+            ])
+            ->assertRedirect(route('profil.edit'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
             'name' => 'Nama Baru',
             'email' => 'baru@kospoint.test',
             'nomor_hp' => '081234567890',
-        ])->assertRedirect(route('profil.edit'))->assertSessionHas('sukses');
-
-        $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'Nama Baru', 'email' => 'baru@kospoint.test', 'nomor_hp' => '081234567890']);
+        ]);
     }
 
     public function test_email_boleh_tetap_sama_tetapi_tidak_boleh_dipakai_orang_lain(): void
     {
-        $user = $this->buatUser('pencari', ['email' => 'saya@kospoint.test']);
-        $this->buatUser('pencari', ['email' => 'dipakai@kospoint.test']);
+        $user = $this->buatUser('pencari', [
+            'email' => 'saya@kospoint.test',
+        ]);
+
+        $this->buatUser('pencari', [
+            'email' => 'dipakai@kospoint.test',
+        ]);
 
         $this->actingAs($user);
 
-        $this->put(route('profil.update'), ['name' => 'Saya', 'email' => 'saya@kospoint.test'])
-            ->assertSessionHasNoErrors();
+        $this->put(route('profil.update'), [
+            'name' => 'Saya',
+            'email' => 'saya@kospoint.test',
+        ])->assertSessionHasNoErrors();
 
-        $this->put(route('profil.update'), ['name' => 'Saya', 'email' => 'dipakai@kospoint.test'])
-            ->assertSessionHasErrors('email');
+        $this->put(route('profil.update'), [
+            'name' => 'Saya',
+            'email' => 'dipakai@kospoint.test',
+        ])->assertSessionHasErrors('email');
     }
 
     public function test_validasi_data_diri(): void
     {
         $this->actingAs($this->buatUser('pencari'))
-            ->put(route('profil.update'), ['name' => '', 'email' => 'bukan-email'])
+            ->put(route('profil.update'), [
+                'name' => '',
+                'email' => 'bukan-email',
+            ])
             ->assertSessionHasErrors(['name', 'email']);
     }
 
@@ -92,42 +114,54 @@ class ProfilTest extends TestCase
 
     public function test_pengguna_mengganti_password(): void
     {
-        $user = $this->buatUser('pemilik', ['password' => 'passwordlama']);
+        $user = $this->buatUser('pemilik', [
+            'password' => 'passwordlama',
+        ]);
 
-        $this->actingAs($user)->put(route('profil.password'), [
-            'current_password' => 'passwordlama',
-            'password' => 'passwordbaru',
-            'password_confirmation' => 'passwordbaru',
-        ])->assertRedirect(route('profil.edit'))->assertSessionHas('sukses');
+        $this->actingAs($user)
+            ->from(route('profil.edit'))
+            ->put(route('profil.password'), [
+                'password_lama' => 'passwordlama',
+                'password_baru' => 'passwordbaru',
+                'password_baru_confirmation' => 'passwordbaru',
+            ])
+            ->assertRedirect(route('profil.edit'))
+            ->assertSessionHas('success');
 
         $user->refresh();
+
         $this->assertTrue(Hash::check('passwordbaru', $user->password));
         $this->assertNotSame('passwordbaru', $user->password);
     }
 
     public function test_ganti_password_ditolak_jika_data_salah(): void
     {
-        $user = $this->buatUser('pemilik', ['password' => 'passwordlama']);
-        $this->actingAs($user);
+        $user = $this->buatUser('pemilik', [
+            'password' => 'passwordlama',
+        ]);
+
+        $this->actingAs($user)->from(route('profil.edit'));
 
         $this->put(route('profil.password'), [
-            'current_password' => 'salah',
-            'password' => 'passwordbaru',
-            'password_confirmation' => 'passwordbaru',
-        ])->assertSessionHasErrors('current_password', null, 'password');
+            'password_lama' => 'salah',
+            'password_baru' => 'passwordbaru',
+            'password_baru_confirmation' => 'passwordbaru',
+        ])->assertSessionHasErrors('password_lama');
 
         $this->put(route('profil.password'), [
-            'current_password' => 'passwordlama',
-            'password' => 'passwordbaru',
-            'password_confirmation' => 'beda',
-        ])->assertSessionHasErrors('password', null, 'password');
+            'password_lama' => 'passwordlama',
+            'password_baru' => 'passwordbaru',
+            'password_baru_confirmation' => 'beda',
+        ])->assertSessionHasErrors('password_baru');
 
         $this->put(route('profil.password'), [
-            'current_password' => 'passwordlama',
-            'password' => '123',
-            'password_confirmation' => '123',
-        ])->assertSessionHasErrors('password', null, 'password');
+            'password_lama' => 'passwordlama',
+            'password_baru' => '123',
+            'password_baru_confirmation' => '123',
+        ])->assertSessionHasErrors('password_baru');
 
-        $this->assertTrue(Hash::check('passwordlama', $user->fresh()->password));
+        $this->assertTrue(
+            Hash::check('passwordlama', $user->fresh()->password)
+        );
     }
 }

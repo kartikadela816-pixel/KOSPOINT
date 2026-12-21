@@ -39,8 +39,10 @@ class KelolaPenggunaTest extends TestCase
         $this->actingAs($this->buatUser('admin', ['name' => 'Admin Login']))
             ->get(route('admin.pengguna.index'))
             ->assertOk()
-            ->assertSee('Si Pemilik')->assertSee('Si Pencari')
-            ->assertDontSee('Si Super')->assertDontSee('Admin Lain');
+            ->assertSee('Si Pemilik')
+            ->assertSee('Si Pencari')
+            ->assertDontSee('Si Super')
+            ->assertDontSee('Admin Lain');
     }
 
     public function test_super_admin_melihat_semua_role(): void
@@ -48,9 +50,15 @@ class KelolaPenggunaTest extends TestCase
         $this->buatUser('pemilik', ['name' => 'Si Pemilik']);
         $this->buatUser('admin', ['name' => 'Admin Lain']);
 
-        $this->actingAs($this->buatUser('super_admin', ['name' => 'Super Login']))
+        $this->actingAs($this->buatUser('super_admin'))
             ->get(route('admin.pengguna.index'))
-            ->assertSee('Si Pemilik')->assertSee('Admin Lain')->assertSee('Super Login');
+            ->assertOk()
+            ->assertSee('Si Pemilik')
+            ->assertDontSee('Admin Lain');
+
+        $this->get(route('admin.pengguna.index', ['role' => 'admin']))
+            ->assertOk()
+            ->assertSee('Admin Lain');
     }
 
     public function test_pencarian_dan_filter_role(): void
@@ -61,20 +69,25 @@ class KelolaPenggunaTest extends TestCase
         $this->actingAs($this->buatUser('admin'));
 
         $this->get(route('admin.pengguna.index', ['q' => 'Budi']))
-            ->assertSee('Budi Pemilik')->assertDontSee('Nadia Pencari');
+            ->assertSee('Budi Pemilik')
+            ->assertDontSee('Nadia Pencari');
 
         $this->get(route('admin.pengguna.index', ['role' => 'pencari']))
-            ->assertSee('Nadia Pencari')->assertDontSee('Budi Pemilik');
+            ->assertSee('Nadia Pencari')
+            ->assertDontSee('Budi Pemilik');
     }
 
     public function test_admin_menambah_pemilik_dan_pencari_dengan_password_ter_hash(): void
     {
         $this->actingAs($this->buatUser('admin'));
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['role' => 'pemilik']))
-            ->assertRedirect(route('admin.pengguna.index'));
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['role' => 'pemilik'])
+        )->assertRedirect(route('admin.pengguna.index'));
 
         $user = User::where('email', 'baru@kospoint.test')->firstOrFail();
+
         $this->assertSame('pemilik', $user->role);
         $this->assertNotSame('rahasia123', $user->password);
         $this->assertTrue(Hash::check('rahasia123', $user->password));
@@ -84,22 +97,45 @@ class KelolaPenggunaTest extends TestCase
     {
         $this->actingAs($this->buatUser('admin'));
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['role' => 'admin']))->assertSessionHasErrors('role');
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['role' => 'super_admin']))->assertSessionHasErrors('role');
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['role' => 'admin'])
+        )->assertSessionHasErrors('role');
 
-        $this->assertDatabaseMissing('users', ['email' => 'baru@kospoint.test']);
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['role' => 'super_admin'])
+        )->assertSessionHasErrors('role');
+
+        $this->assertDatabaseMissing('users', [
+            'email' => 'baru@kospoint.test',
+        ]);
     }
 
     public function test_super_admin_bisa_membuat_admin_tetapi_tidak_super_admin_baru(): void
     {
         $this->actingAs($this->buatUser('super_admin'));
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['role' => 'super_admin']))->assertSessionHasErrors('role');
+        $this->post(
+            route('admin.pengguna.store', ['role' => 'admin']),
+            $this->dataPengguna(['role' => 'super_admin'])
+        )->assertSessionHasErrors('role');
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['role' => 'admin']))
-            ->assertRedirect(route('admin.pengguna.index'));
+        $this->post(
+            route('admin.pengguna.store', ['role' => 'admin']),
+            $this->dataPengguna([
+                'role' => 'admin',
+                'admin_type' => 'admin1',
+            ])
+        )->assertRedirect(
+            route('admin.pengguna.index', ['role' => 'admin'])
+        );
 
-        $this->assertDatabaseHas('users', ['email' => 'baru@kospoint.test', 'role' => 'admin']);
+        $this->assertDatabaseHas('users', [
+            'email' => 'baru@kospoint.test',
+            'role' => 'admin',
+            'admin_type' => 'admin1',
+        ]);
     }
 
     public function test_validasi_form_pengguna(): void
@@ -108,58 +144,85 @@ class KelolaPenggunaTest extends TestCase
         $this->actingAs($this->buatUser('admin'));
 
         $this->post(route('admin.pengguna.store'), [])
-            ->assertSessionHasErrors(['name', 'email', 'role', 'status_akun', 'password']);
+            ->assertSessionHasErrors([
+                'name',
+                'email',
+                'role',
+                'status_akun',
+                'password',
+            ]);
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['email' => 'dipakai@kospoint.test']))
-            ->assertSessionHasErrors('email');
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['email' => 'dipakai@kospoint.test'])
+        )->assertSessionHasErrors('email');
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['password_confirmation' => 'beda']))
-            ->assertSessionHasErrors('password');
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['password_confirmation' => 'beda'])
+        )->assertSessionHasErrors('password');
 
-        $this->post(route('admin.pengguna.store'), $this->dataPengguna(['status_akun' => 'dibekukan']))
-            ->assertSessionHasErrors('status_akun');
+        $this->post(
+            route('admin.pengguna.store'),
+            $this->dataPengguna(['status_akun' => 'dibekukan'])
+        )->assertSessionHasErrors('status_akun');
     }
 
     public function test_admin_mengubah_role_dan_status_akun(): void
     {
         $user = $this->buatUser('pencari');
 
-        $this->actingAs($this->buatUser('admin'))->put(route('admin.pengguna.update', $user->id), [
+        $this->actingAs($this->buatUser('admin'))
+            ->put(route('admin.pengguna.update', $user->id), [
+                'name' => 'Nama Diubah',
+                'email' => $user->email,
+                'role' => 'pemilik',
+                'status_akun' => 'nonaktif',
+            ])
+            ->assertRedirect(route('admin.pengguna.index'));
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
             'name' => 'Nama Diubah',
-            'email' => $user->email,
             'role' => 'pemilik',
             'status_akun' => 'nonaktif',
-        ])->assertRedirect(route('admin.pengguna.index'));
-
-        $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'Nama Diubah', 'role' => 'pemilik', 'status_akun' => 'nonaktif']);
+        ]);
     }
 
     public function test_password_dikosongkan_saat_edit_tidak_mengubah_password(): void
     {
-        $user = $this->buatUser('pencari', ['password' => 'passwordlama']);
+        $user = $this->buatUser('pencari', [
+            'password' => 'passwordlama',
+        ]);
 
-        $this->actingAs($this->buatUser('admin'))->put(route('admin.pengguna.update', $user->id), [
-            'name' => $user->name,
-            'email' => $user->email,
-            'role' => 'pencari',
-            'status_akun' => 'aktif',
-            'password' => '',
-            'password_confirmation' => '',
-        ])->assertSessionHasNoErrors();
+        $this->actingAs($this->buatUser('admin'))
+            ->put(route('admin.pengguna.update', $user->id), [
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => 'pencari',
+                'status_akun' => 'aktif',
+                'password' => '',
+                'password_confirmation' => '',
+            ])
+            ->assertSessionHasNoErrors();
 
-        $this->assertTrue(Hash::check('passwordlama', $user->fresh()->password));
+        $this->assertTrue(
+            Hash::check('passwordlama', $user->fresh()->password)
+        );
     }
 
     public function test_admin_tidak_bisa_mengubah_role_menjadi_admin(): void
     {
         $user = $this->buatUser('pencari');
 
-        $this->actingAs($this->buatUser('admin'))->put(route('admin.pengguna.update', $user->id), [
-            'name' => $user->name,
-            'email' => $user->email,
-            'role' => 'admin',
-            'status_akun' => 'aktif',
-        ])->assertSessionHasErrors('role');
+        $this->actingAs($this->buatUser('admin'))
+            ->put(route('admin.pengguna.update', $user->id), [
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => 'admin',
+                'status_akun' => 'aktif',
+            ])
+            ->assertSessionHasErrors('role');
 
         $this->assertSame('pencari', $user->fresh()->role);
     }
@@ -171,11 +234,26 @@ class KelolaPenggunaTest extends TestCase
         foreach (['admin', 'super_admin'] as $role) {
             $target = $this->buatUser($role);
 
-            $this->get(route('admin.pengguna.edit', $target->id))->assertForbidden();
-            $this->put(route('admin.pengguna.update', $target->id), ['name' => 'X', 'email' => 'x@x.test', 'role' => 'pencari', 'status_akun' => 'aktif'])->assertForbidden();
-            $this->delete(route('admin.pengguna.destroy', $target->id))->assertForbidden();
+            $this->get(route('admin.pengguna.edit', $target->id))
+                ->assertForbidden();
 
-            $this->assertDatabaseHas('users', ['id' => $target->id, 'role' => $role]);
+            $this->put(
+                route('admin.pengguna.update', $target->id),
+                [
+                    'name' => 'X',
+                    'email' => 'x@x.test',
+                    'role' => 'pencari',
+                    'status_akun' => 'aktif',
+                ]
+            )->assertForbidden();
+
+            $this->delete(route('admin.pengguna.destroy', $target->id))
+                ->assertForbidden();
+
+            $this->assertDatabaseHas('users', [
+                'id' => $target->id,
+                'role' => $role,
+            ]);
         }
     }
 
@@ -184,8 +262,11 @@ class KelolaPenggunaTest extends TestCase
         $this->actingAs($this->buatUser('super_admin'));
         $target = $this->buatUser('super_admin');
 
-        $this->get(route('admin.pengguna.edit', $target->id))->assertForbidden();
-        $this->delete(route('admin.pengguna.destroy', $target->id))->assertForbidden();
+        $this->get(route('admin.pengguna.edit', $target->id))
+            ->assertForbidden();
+
+        $this->delete(route('admin.pengguna.destroy', $target->id))
+            ->assertForbidden();
     }
 
     public function test_super_admin_bisa_mengubah_dan_menghapus_admin(): void
@@ -193,17 +274,31 @@ class KelolaPenggunaTest extends TestCase
         $this->actingAs($this->buatUser('super_admin'));
         $admin = $this->buatUser('admin');
 
-        $this->put(route('admin.pengguna.update', $admin->id), [
+        $this->put(route('admin.pengguna.update', [
+            'pengguna' => $admin->id,
+            'role' => 'admin',
+        ]), [
             'name' => 'Admin Diubah',
             'email' => $admin->email,
             'role' => 'admin',
+            'admin_type' => 'admin1',
             'status_akun' => 'nonaktif',
         ])->assertRedirect();
 
-        $this->assertDatabaseHas('users', ['id' => $admin->id, 'name' => 'Admin Diubah', 'status_akun' => 'nonaktif']);
+        $this->assertDatabaseHas('users', [
+            'id' => $admin->id,
+            'name' => 'Admin Diubah',
+            'status_akun' => 'nonaktif',
+        ]);
 
-        $this->delete(route('admin.pengguna.destroy', $admin->id))->assertRedirect();
-        $this->assertDatabaseMissing('users', ['id' => $admin->id]);
+        $this->delete(route('admin.pengguna.destroy', [
+            'pengguna' => $admin->id,
+            'role' => 'admin',
+        ]))->assertRedirect();
+
+        $this->assertDatabaseMissing('users', [
+            'id' => $admin->id,
+        ]);
     }
 
     public function test_pengguna_biasa_tidak_bisa_kelola_pengguna(): void
@@ -213,13 +308,26 @@ class KelolaPenggunaTest extends TestCase
         foreach (['pemilik', 'pencari'] as $role) {
             $this->actingAs($this->buatUser($role));
 
-            $this->get(route('admin.pengguna.index'))->assertForbidden();
-            $this->post(route('admin.pengguna.store'), $this->dataPengguna())->assertForbidden();
-            $this->put(route('admin.pengguna.update', $target->id), $this->dataPengguna())->assertForbidden();
-            $this->delete(route('admin.pengguna.destroy', $target->id))->assertForbidden();
+            $this->get(route('admin.pengguna.index'))
+                ->assertForbidden();
+
+            $this->post(
+                route('admin.pengguna.store'),
+                $this->dataPengguna()
+            )->assertForbidden();
+
+            $this->put(
+                route('admin.pengguna.update', $target->id),
+                $this->dataPengguna()
+            )->assertForbidden();
+
+            $this->delete(route('admin.pengguna.destroy', $target->id))
+                ->assertForbidden();
         }
 
-        $this->assertDatabaseHas('users', ['id' => $target->id]);
+        $this->assertDatabaseHas('users', [
+            'id' => $target->id,
+        ]);
     }
 
     public function test_pengguna_yang_masih_punya_kos_tidak_bisa_dihapus(): void
@@ -227,26 +335,34 @@ class KelolaPenggunaTest extends TestCase
         $pemilik = $this->buatUser('pemilik');
         $this->buatKos($pemilik);
 
-        $this->actingAs($this->buatUser('admin'))->delete(route('admin.pengguna.destroy', $pemilik->id))
+        $this->actingAs($this->buatUser('admin'))
+            ->delete(route('admin.pengguna.destroy', $pemilik->id))
             ->assertSessionHas('galat');
 
-        $this->assertDatabaseHas('users', ['id' => $pemilik->id]);
+        $this->assertDatabaseHas('users', [
+            'id' => $pemilik->id,
+        ]);
     }
 
     public function test_pengguna_tanpa_data_terkait_bisa_dihapus(): void
     {
         $pencari = $this->buatUser('pencari');
 
-        $this->actingAs($this->buatUser('admin'))->delete(route('admin.pengguna.destroy', $pencari->id))
+        $this->actingAs($this->buatUser('admin'))
+            ->delete(route('admin.pengguna.destroy', $pencari->id))
             ->assertRedirect(route('admin.pengguna.index'));
 
-        $this->assertDatabaseMissing('users', ['id' => $pencari->id]);
+        $this->assertDatabaseMissing('users', [
+            'id' => $pencari->id,
+        ]);
     }
 
     public function test_pencari_yang_punya_booking_ditolak_dengan_pesan_bukan_error_500(): void
     {
         $pencari = $this->buatUser('pencari');
-        $kamar = $this->buatKamar($this->buatKos($this->buatUser('pemilik')));
+        $kamar = $this->buatKamar(
+            $this->buatKos($this->buatUser('pemilik'))
+        );
 
         DB::table('bookings')->insert([
             'id_pencari' => $pencari->id,
@@ -258,11 +374,14 @@ class KelolaPenggunaTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $this->actingAs($this->buatUser('admin'))->delete(route('admin.pengguna.destroy', $pencari->id))
+        $this->actingAs($this->buatUser('admin'))
+            ->delete(route('admin.pengguna.destroy', $pencari->id))
             ->assertRedirect()
             ->assertSessionHas('galat');
 
-        $this->assertDatabaseHas('users', ['id' => $pencari->id]);
+        $this->assertDatabaseHas('users', [
+            'id' => $pencari->id,
+        ]);
     }
 
     public function test_role_pemilik_tidak_bisa_diturunkan_selama_masih_punya_kos(): void
@@ -270,12 +389,14 @@ class KelolaPenggunaTest extends TestCase
         $pemilik = $this->buatUser('pemilik');
         $this->buatKos($pemilik);
 
-        $this->actingAs($this->buatUser('admin'))->put(route('admin.pengguna.update', $pemilik->id), [
-            'name' => $pemilik->name,
-            'email' => $pemilik->email,
-            'role' => 'pencari',
-            'status_akun' => 'aktif',
-        ])->assertSessionHasErrors('role');
+        $this->actingAs($this->buatUser('admin'))
+            ->put(route('admin.pengguna.update', $pemilik->id), [
+                'name' => $pemilik->name,
+                'email' => $pemilik->email,
+                'role' => 'pencari',
+                'status_akun' => 'aktif',
+            ])
+            ->assertSessionHasErrors('role');
 
         $this->assertSame('pemilik', $pemilik->fresh()->role);
     }

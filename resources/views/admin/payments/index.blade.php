@@ -1,4 +1,4 @@
-﻿@extends('layouts.dashboard')
+@extends('layouts.dashboard')
 
 @section('title', 'Kelola Pembayaran')
 
@@ -210,53 +210,3 @@
     </div>
 </div>
 @endsection
-                                <span class="status {{ $payment->status_pembayaran }}">
-                                    {{ ucfirst($payment->status_pembayaran) }}
-                                </span>
-                            </td>
-
-                            <td>{{ $payment->catatan ?? '-' }}</td>
-
-                            <td>
-                                @if ($canProcessPayments && $payment->status_pembayaran === 'menunggu')
-                                    @if ($payment->gateway_provider !== 'fake_qris_sandbox')
-                                        <form
-                                            action="{{ route($isSuperAdmin ? 'super_admin.payments.approve' : 'pemilik.payments.approve', $payment->id) }}"
-                                            method="POST"
-                                            onsubmit="return confirm('Setujui pembayaran ini?')">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button class="btn setujui" type="submit">
-                                                Setujui
-                                            </button>
-                                        </form>
-                                    @endif
-
-                                    <form
-                                        action="{{ route($isSuperAdmin ? 'super_admin.payments.reject' : 'pemilik.payments.reject', $payment->id) }}"
-                                        method="POST"
-                                        onsubmit="return confirm('Tolak pembayaran ini?')">
-                                        @csrf
-                                        @method('PATCH')
-                                        <input class="catatan"
-                                               type="text"
-                                               name="catatan"
-                                               maxlength="1000"
-                                               placeholder="Alasan penolakan">
-                                        <button class="btn tolak" type="submit">
-                                            Tolak
-                                        </button>
-                                    </form>
-                                @else
-                                    -
-                                @endif
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        @endif
-    </div>
-</div>
-</body>
-</html>

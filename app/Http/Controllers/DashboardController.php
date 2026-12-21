@@ -8,6 +8,8 @@ use App\Models\KamarKos;
 use App\Models\Kos;
 use App\Models\Notification;
 use App\Models\Payment;
+use App\Models\Report;
+use App\Models\Review;
 use App\Models\Rental;
 use App\Models\User;
 
@@ -115,36 +117,158 @@ class DashboardController extends Controller
     }
 
     // DASHBOARD ADMIN
-    public function admin()
+// DASHBOARD ADMIN
+public function admin()
+{
+    if (auth()->user()->admin_type === 'admin2') {
+        return view(
+            'admin.dashboard-admin2',
+            $this->dataDashboardAdmin2()
+        );
+    }
+
+    return view(
+        'admin.dashboard',
+        $this->dataDashboard()
+    );
+}
+
+    // DATA DASHBOARD ADMIN 2
+    private function dataDashboardAdmin2(): array
     {
-        $data = $this->dataDashboard();
-
-        $bookingPerStatus = Booking::selectRaw('status_booking, count(*) as total')
-            ->groupBy('status_booking')
-            ->pluck('total', 'status_booking');
-
-        $rentalPerStatus = Rental::selectRaw('status_sewa, count(*) as total')
-            ->groupBy('status_sewa')
-            ->pluck('total', 'status_sewa');
-
-        return view('admin.dashboard', array_merge($data, [
+        return [
             'totalBooking' => Booking::count(),
-            'bookingPerStatus' => $bookingPerStatus,
+            'bookingMenunggu' => Booking::where('status_booking', 'menunggu')->count(),
+            'totalRental' => Rental::count(),
+            'sewaAktif' => Rental::where('status_sewa', 'aktif')->count(),
+            'totalPembayaran' => Payment::count(),
+            'pembayaranMenunggu' => Payment::where('status_pembayaran', 'menunggu')->count(),
+            'totalLaporan' => Report::count(),
+            'laporanMenunggu' => Report::where('status_laporan', 'menunggu')->count(),
+
             'bookingTerbaru' => Booking::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
                 ->latest()->take(5)->get(),
 
-            'totalRental' => Rental::count(),
-            'rentalPerStatus' => $rentalPerStatus,
             'rentalTerbaru' => Rental::with(['pencari:id,name', 'kamar.kos:id,nama_kos'])
                 ->latest()->take(5)->get(),
-        ]));
+
+            'pembayaranTerbaru' => Payment::with('pencari:id,name')
+                ->latest()->take(5)->get(),
+
+            'laporanTerbaru' => Report::with(['pelapor:id,name', 'kos:id,nama_kos'])
+                ->latest()->take(5)->get(),
+
+            'ulasanTerbaru' => Review::with('rental')
+                ->latest()->take(5)->get(),
+        ];
     }
 
     // DASHBOARD SUPER ADMIN
-    public function superAdmin()
-    {
-        return view('super_admin.dashboard', $this->dataDashboard());
-    }
+public function superAdmin()
+{
+    return view(
+        'super_admin.dashboard',
+        $this->dataDashboardSuperAdmin()
+    );
+}
+
+
+private function dataDashboardSuperAdmin(): array
+{
+    $penggunaPerRole = User::query()
+        ->selectRaw('role, COUNT(*) as total')
+        ->groupBy('role')
+        ->pluck('total', 'role');
+
+    $kosPerStatus = Kos::query()
+        ->selectRaw('status_kos, COUNT(*) as total')
+        ->groupBy('status_kos')
+        ->pluck('total', 'status_kos');
+
+    $kamarPerStatus = KamarKos::query()
+        ->whereHas('kos')
+        ->selectRaw('status_kamar, COUNT(*) as total')
+        ->groupBy('status_kamar')
+        ->pluck('total', 'status_kamar');
+
+    return [
+        // Statistik pengguna
+        'penggunaPerRole' => $penggunaPerRole,
+        'totalPengguna' => User::count(),
+        'totalAdmin' => User::where('role', 'admin')->count(),
+        'totalSuperAdmin' => User::where('role', 'super_admin')->count(),
+        'totalAdmin1' => User::where('role', 'admin')
+            ->where('admin_type', 'admin1')->count(),
+        'totalAdmin2' => User::where('role', 'admin')
+            ->where('admin_type', 'admin2')->count(),
+        'totalPemilik' => User::where('role', 'pemilik')->count(),
+        'totalPencari' => User::where('role', 'pencari')->count(),
+        'akunAktif' => User::where('status_akun', 'aktif')->count(),
+        'akunNonaktif' => User::where('status_akun', 'nonaktif')->count(),
+
+        // Statistik kos dan kamar
+        'totalKos' => Kos::count(),
+        'kosPerStatus' => $kosPerStatus,
+        'totalKamar' => $kamarPerStatus->sum(),
+        'kamarPerStatus' => $kamarPerStatus,
+
+        // Statistik booking
+        'totalBooking' => Booking::count(),
+        'bookingMenunggu' => Booking::where('status_booking', 'menunggu')->count(),
+
+        // Statistik penyewaan
+        'totalRental' => Rental::count(),
+        'sewaAktif' => Rental::where('status_sewa', 'aktif')->count(),
+
+        // Statistik pembayaran
+        'totalPembayaran' => Payment::count(),
+        'pembayaranMenunggu' => Payment::where(
+            'status_pembayaran', 'menunggu'
+        )->count(),
+
+        // Statistik laporan dan ulasan
+        'totalLaporan' => Report::count(),
+        'laporanMenunggu' => Report::where(
+            'status_laporan', 'menunggu'
+        )->count(),
+        'totalUlasan' => Review::count(),
+        'totalFavorit' => Favorite::count(),
+
+        // Data terbaru
+        'penggunaTerbaru' => User::whereIn(
+            'role', ['pemilik', 'pencari']
+        )->latest()->take(5)->get(),
+
+        'adminTerbaru' => User::where('role', 'admin')
+            ->latest()->take(5)->get(),
+
+        'kosTerbaru' => Kos::with('pemilik:id,name')
+            ->withCount('kamar')
+            ->latest()->take(5)->get(),
+
+        'bookingTerbaru' => Booking::with([
+            'pencari:id,name',
+            'kamar.kos:id,nama_kos',
+        ])->latest()->take(5)->get(),
+
+        'rentalTerbaru' => Rental::with([
+            'pencari:id,name',
+            'kamar.kos:id,nama_kos',
+        ])->latest()->take(5)->get(),
+
+        'pembayaranTerbaru' => Payment::with('pencari:id,name')
+            ->latest()->take(5)->get(),
+
+        'laporanTerbaru' => Report::with([
+            'pelapor:id,name',
+            'kos:id,nama_kos',
+        ])->latest()->take(5)->get(),
+
+        'ulasanTerbaru' => Review::with('rental')
+            ->latest()->take(5)->get(),
+    ];
+}
+
 
     // DATA DASHBOARD ADMIN DAN SUPER ADMIN
     private function dataDashboard(): array
