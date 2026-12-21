@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\KamarKos;
 use App\Models\Kos;
 use App\Models\Rental;
+use App\Models\RentalExtension;
 use App\Models\Notification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -33,22 +34,21 @@ class RentalController extends Controller
         return view('rental.index', compact('rentals'));
     }
 
-// ===== Monitoring Super Admin =====
+    // Monitoring Super Admin
+    public function superAdminIndex()
+    {
+        abort_unless(Auth::user()->role === 'super_admin', 403);
 
-public function superAdminIndex()
-{
-    abort_unless(Auth::user()->role === 'super_admin', 403);
+        $rentals = Rental::with([
+            'pencari',
+            'kamar.kos',
+            'booking',
+        ])
+            ->latest('tanggal_mulai')
+            ->get();
 
-    $rentals = Rental::with([
-        'pencari',
-        'kamar.kos',
-        'booking',
-    ])
-        ->latest('tanggal_mulai')
-        ->get();
-
-    return view('super-admin.rental.index', compact('rentals'));
-}
+        return view('super-admin.rental.index', compact('rentals'));
+    }
 
     public function show(Rental $rental)
     {
@@ -56,8 +56,10 @@ public function superAdminIndex()
 
         $boleh = $user->isPemilik()
             ? $this->kamarMilikPemilik()->contains((int) $rental->id_kamar)
-            : ($user->isPencari()
-                && (int) $rental->id_pencari === (int) $user->id);
+            : (
+                $user->isPencari()
+                && (int) $rental->id_pencari === (int) $user->id
+            );
 
         abort_unless($boleh, 403);
 
@@ -65,40 +67,21 @@ public function superAdminIndex()
             'kamar',
             'pencari',
             'booking',
-            'extensions',
+            'extensions' => fn ($query) => $query->latest(),
         ]);
 
         return view('rental.show', compact('rental'));
     }
 
+    // Penyewa mengajukan perpanjangan
     public function ajukanPerpanjangan(Request $request, Rental $rental)
     {
         abort_unless(Auth::user()->isPencari(), 403);
+
         abort_unless(
             (int) $rental->id_pencari === (int) Auth::id(),
             403
         );
-
-        if ($rental->status_sewa !== 'aktif') {
-            return back()->withErrors([
-                'tanggal_selesai_diminta' =>
-                    'Sewa tidak aktif sehingga tidak dapat diperpanjang.',
-            ]);
-        }
-
-        $sudahAda = $rental->extensions()
-            ->whereIn('status_perpanjangan', [
-                'diajukan',
-                'disetujui',
-            ])
-            ->exists();
-
-        if ($sudahAda) {
-            return back()->withErrors([
-                'tanggal_selesai_diminta' =>
-                    'Masih ada pengajuan perpanjangan yang belum selesai.',
-            ]);
-        }
 
         $validated = $request->validate([
             'tanggal_selesai_diminta' => [
@@ -106,6 +89,7 @@ public function superAdminIndex()
                 'date',
                 'after:' . $rental->tanggal_selesai->toDateString(),
             ],
+            'catatan_pencari' => ['nullable', 'string', 'max:2000'],
         ]);
 
         DB::transaction(function () use ($rental, $validated) {
@@ -113,7 +97,27 @@ public function superAdminIndex()
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            abort_unless(
+                $data->status_sewa === 'aktif',
+                422,
+                'Sewa tidak aktif sehingga tidak dapat diperpanjang.'
+            );
+
+            $masihDiproses = $data->extensions()
+                ->whereIn('status_perpanjangan', [
+                    'diajukan',
+                    'disetujui',
+                ])
+                ->exists();
+
+            abort_unless(
+                !$masihDiproses,
+                422,
+                'Masih ada pengajuan perpanjangan yang sedang diproses.'
+            );
+
             $tanggalSebelumnya = $data->tanggal_selesai->copy();
+
             $tanggalDiminta = \Carbon\Carbon::parse(
                 $validated['tanggal_selesai_diminta']
             );
@@ -140,37 +144,41 @@ public function superAdminIndex()
                 'tanggal_selesai_diminta' =>
                     $tanggalDiminta->toDateString(),
                 'status_perpanjangan' => 'diajukan',
+                'catatan_pencari' =>
+                    $validated['catatan_pencari'] ?? null,
             ]);
 
-            // Sinkronisasi sementara dengan kolom lama untuk tampilan.
             $data->update([
                 'status_perpanjangan' => 'diajukan',
                 'tanggal_selesai_diminta' => $tanggalDiminta,
             ]);
+
+            $pemilik = Kos::whereIn(
+                'id',
+                KamarKos::whereKey($data->id_kamar)->pluck('id_kos')
+            )->value('id_pemilik');
+
+            if ($pemilik) {
+                Notification::create([
+                    'id_user' => $pemilik,
+                    'judul' => 'Pengajuan Perpanjangan Sewa',
+                    'pesan' => 'Penyewa mengajukan perpanjangan masa sewa.',
+                    'tipe' => 'sewa',
+                    'dibaca' => false,
+                ]);
+            }
         });
 
-        $pemilik = Kos::whereIn(
-            'id',
-            KamarKos::whereKey($rental->id_kamar)->pluck('id_kos')
-        )->value('id_pemilik');
-
-        if ($pemilik) {
-            Notification::create([
-                'id_user' => $pemilik,
-                'judul' => 'Pengajuan Perpanjangan Sewa',
-                'pesan' => 'Penyewa mengajukan perpanjangan masa sewa.',
-                'tipe' => 'sewa',
-                'dibaca' => false,
-            ]);
-        }
-
-        return redirect()->route('rental.show', $rental->id)
+        return redirect()
+            ->route('rental.show', $rental->id)
             ->with('success', 'Pengajuan perpanjangan berhasil dikirim.');
     }
 
+    // Pemilik menyetujui perpanjangan
     public function terimaPerpanjangan(Rental $rental)
     {
         abort_unless(Auth::user()->isPemilik(), 403);
+
         abort_unless(
             $this->kamarMilikPemilik()->contains((int) $rental->id_kamar),
             403
@@ -181,6 +189,12 @@ public function superAdminIndex()
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            abort_unless(
+                $data->status_sewa === 'aktif',
+                422,
+                'Sewa tidak aktif.'
+            );
+
             $extension = $data->extensions()
                 ->where('status_perpanjangan', 'diajukan')
                 ->lockForUpdate()
@@ -188,9 +202,13 @@ public function superAdminIndex()
                 ->first();
 
             abort_unless(
-                $data->status_sewa === 'aktif' && $extension,
+                $extension !== null
+                && $extension->tanggal_selesai_sebelumnya
+                    ->equalTo($data->tanggal_selesai)
+                && $extension->tanggal_selesai_diminta
+                    ->gt($data->tanggal_selesai),
                 422,
-                'Tidak ada pengajuan perpanjangan yang menunggu persetujuan.'
+                'Pengajuan perpanjangan tidak valid atau sudah ditanggapi.'
             );
 
             $extension->update([
@@ -198,9 +216,7 @@ public function superAdminIndex()
                 'tanggal_ditanggapi' => now(),
             ]);
 
-            // Tanggal selesai sewa TIDAK diubah di sini.
-            // Tanggal baru diperbarui setelah pembayaran berhasil.
-
+            // Tanggal selesai sewa diperbarui setelah pembayaran berhasil.
             $data->update([
                 'status_perpanjangan' => 'disetujui',
             ]);
@@ -214,13 +230,16 @@ public function superAdminIndex()
             ]);
         });
 
-        return redirect()->route('rental.show', $rental->id)
+        return redirect()
+            ->route('rental.show', $rental->id)
             ->with('success', 'Pengajuan disetujui. Penyewa dapat melanjutkan pembayaran.');
     }
 
+    // Pemilik menolak perpanjangan
     public function tolakPerpanjangan(Rental $rental)
     {
         abort_unless(Auth::user()->isPemilik(), 403);
+
         abort_unless(
             $this->kamarMilikPemilik()->contains((int) $rental->id_kamar),
             403
@@ -238,7 +257,7 @@ public function superAdminIndex()
                 ->first();
 
             abort_unless(
-                $extension,
+                $data->status_sewa === 'aktif' && $extension !== null,
                 422,
                 'Tidak ada pengajuan perpanjangan yang menunggu persetujuan.'
             );
@@ -250,6 +269,7 @@ public function superAdminIndex()
 
             $data->update([
                 'status_perpanjangan' => 'ditolak',
+                'tanggal_selesai_diminta' => null,
             ]);
 
             Notification::create([
@@ -261,7 +281,8 @@ public function superAdminIndex()
             ]);
         });
 
-        return redirect()->route('rental.show', $rental->id)
+        return redirect()
+            ->route('rental.show', $rental->id)
             ->with('success', 'Pengajuan perpanjangan telah ditolak.');
     }
 

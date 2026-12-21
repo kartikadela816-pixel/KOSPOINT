@@ -1,236 +1,132 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Notifikasi - KosLoka</title>
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+@extends('layouts.app')
 
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f8f5;
-            color: #263b2d;
-            padding: 30px 20px;
-        }
+@section('title', 'Notifikasi - KOSPOINT')
 
-        .container {
-            max-width: 900px;
-            margin: auto;
-        }
+@section('content')
+<section class="min-h-screen bg-slate-50 py-10">
+    <div class="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
 
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
-            margin-bottom: 25px;
-        }
-
-        h1 {
-            color: #246b45;
-            margin-bottom: 8px;
-        }
-
-        .subtitle {
-            color: #718078;
-            font-size: 14px;
-        }
-
-        .btn {
-            display: inline-block;
-            border: none;
-            border-radius: 8px;
-            padding: 11px 16px;
-            text-decoration: none;
-            font-size: 14px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        .btn-green {
-            background: #26734d;
-            color: white;
-        }
-
-        .btn-green:hover {
-            background: #1d593b;
-        }
-
-        .btn-light {
-            background: #e3f1e8;
-            color: #246b45;
-        }
-
-        .notification-card {
-            background: white;
-            border: 1px solid #e1eae3;
-            border-radius: 12px;
-            padding: 20px;
-            margin-bottom: 14px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 15px;
-        }
-
-        .notification-card.unread {
-            border-left: 5px solid #26734d;
-            background: #fafffb;
-        }
-
-        .notification-content {
-            flex: 1;
-        }
-
-        .notification-content h3 {
-            color: #285c3e;
-            font-size: 16px;
-            margin-bottom: 8px;
-        }
-
-        .notification-content p {
-            color: #5e6e63;
-            font-size: 14px;
-            line-height: 1.6;
-            margin-bottom: 10px;
-        }
-
-        .notification-meta {
-            color: #8a978e;
-            font-size: 12px;
-        }
-
-        .status {
-            display: inline-block;
-            background: #e3f1e8;
-            color: #26734d;
-            padding: 5px 9px;
-            border-radius: 20px;
-            font-size: 11px;
-            margin-bottom: 8px;
-        }
-
-        .empty {
-            background: white;
-            padding: 45px 20px;
-            text-align: center;
-            border-radius: 12px;
-            color: #829087;
-        }
-
-        .empty h3 {
-            color: #45634f;
-            margin-bottom: 8px;
-        }
-
-        .success {
-            background: #e3f5e8;
-            color: #246b45;
-            padding: 13px 16px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-        }
-
-        @media (max-width: 600px) {
-            .notification-card {
-                flex-direction: column;
-            }
-
-            .header {
-                align-items: flex-start;
-            }
-        }
-    </style>
-</head>
-
-<body>
-<div class="container">
-
-    <div class="header">
-        <div>
-            <h1>Notifikasi</h1>
-            <p class="subtitle">
-                Informasi terbaru mengenai aktivitas akun KosLoka.
-            </p>
-        </div>
-
-        <a href="{{ url('/dashboard') }}" class="btn btn-light">
-            Kembali
-        </a>
-    </div>
-
-    @if (session('success'))
-        <div class="success">
-            {{ session('success') }}
-        </div>
-    @endif
-
-    <div class="header">
-        <p class="subtitle">
-            {{ $jumlahBelumDibaca }} notifikasi belum dibaca
-        </p>
-
-        @if ($jumlahBelumDibaca > 0)
-            <form action="{{ route('notifications.readAll') }}" method="POST">
-                @csrf
-                @method('PATCH')
-
-                <button type="submit" class="btn btn-green">
-                    Tandai Semua Dibaca
-                </button>
-            </form>
-        @endif
-    </div>
-
-    @forelse ($notifications as $notification)
-        <div class="notification-card {{ !$notification->dibaca ? 'unread' : '' }}">
-
-            <div class="notification-content">
-
-                @if (!$notification->dibaca)
-                    <span class="status">Belum dibaca</span>
-                @else
-                    <span class="status">Sudah dibaca</span>
-                @endif
-
-                <h3>{{ $notification->judul }}</h3>
-
-                <p>{{ $notification->pesan }}</p>
-
-                <span class="notification-meta">
-                    Jenis: {{ ucfirst($notification->tipe ?? 'Informasi') }}
-                    |
-                    {{ $notification->created_at?->format('d M Y, H:i') ?? '-' }}
+        {{-- Header --}}
+        <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <span class="text-sm font-semibold uppercase tracking-wider text-green-700">
+                    Pusat Informasi
                 </span>
-
+                <h1 class="mt-2 text-3xl font-extrabold text-slate-900">
+                    Notifikasi
+                </h1>
+                <p class="mt-2 text-sm text-slate-600">
+                    Lihat informasi terbaru mengenai aktivitas akun KOSPOINT.
+                </p>
             </div>
 
-            @if (!$notification->dibaca)
-                <form action="{{ route('notifications.read', $notification->id) }}" method="POST">
+            <a href="{{ url('/dashboard') }}"
+               class="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
+                Kembali ke Dashboard
+            </a>
+        </div>
+
+        {{-- Pesan sukses --}}
+        @if (session('success'))
+            <div class="mb-6 rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm font-medium text-green-800">
+                {{ session('success') }}
+            </div>
+        @endif
+
+        {{-- Ringkasan notifikasi --}}
+        <div class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div>
+                <p class="font-bold text-slate-800">
+                    {{ $jumlahBelumDibaca }} Notifikasi Belum Dibaca
+                </p>
+                <p class="mt-1 text-sm text-slate-500">
+                    Pastikan kamu tidak melewatkan informasi penting.
+                </p>
+            </div>
+
+            @if ($jumlahBelumDibaca > 0)
+                <form action="{{ route('notifications.readAll') }}" method="POST">
                     @csrf
                     @method('PATCH')
 
-                    <button type="submit" class="btn btn-light">
-                        Tandai Dibaca
+                    <button type="submit"
+                            class="rounded-xl bg-green-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-800">
+                        Tandai Semua Dibaca
                     </button>
                 </form>
             @endif
-
         </div>
-    @empty
-        <div class="empty">
-            <h3>Belum Ada Notifikasi</h3>
-            <p>Notifikasi aktivitas akunmu akan muncul di halaman ini.</p>
-        </div>
-    @endforelse
 
-</div>
-</body>
-</html>
+        {{-- Daftar notifikasi --}}
+        <div class="space-y-4">
+            @forelse ($notifications as $notification)
+                <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md
+                    {{ !$notification->dibaca ? 'border-l-4 border-l-green-600 bg-green-50/30' : '' }}">
+
+                    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                        <div class="min-w-0 flex-1">
+
+                            <div class="mb-3 flex flex-wrap items-center gap-2">
+                                @if (!$notification->dibaca)
+                                    <span class="rounded-full bg-yellow-100 px-3 py-1 text-xs font-bold text-yellow-800">
+                                        Belum Dibaca
+                                    </span>
+                                @else
+                                    <span class="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">
+                                        Sudah Dibaca
+                                    </span>
+                                @endif
+
+                                <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                                    {{ ucfirst($notification->tipe ?? 'Informasi') }}
+                                </span>
+                            </div>
+
+                            <h2 class="text-lg font-bold text-slate-900">
+                                {{ $notification->judul }}
+                            </h2>
+
+                            <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-600">
+                                {{ $notification->pesan }}
+                            </p>
+
+                            <p class="mt-4 text-xs text-slate-400">
+                                {{ $notification->created_at?->format('d M Y, H:i') ?? '-' }}
+                            </p>
+                        </div>
+
+                        @if (!$notification->dibaca)
+                            <form action="{{ route('notifications.read', $notification->id) }}"
+                                  method="POST">
+                                @csrf
+                                @method('PATCH')
+
+                                <button type="submit"
+                                        class="w-full rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-800 transition hover:bg-green-100 sm:w-auto">
+                                    Tandai Dibaca
+                                </button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            @empty
+                <div class="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-sm">
+                    <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-50 text-3xl">
+                        <span aria-hidden="true">🔔</span>
+                    </div>
+
+                    <h2 class="text-lg font-bold text-slate-800">
+                        Belum Ada Notifikasi
+                    </h2>
+
+                    <p class="mt-2 text-sm text-slate-500">
+                        Notifikasi aktivitas akunmu akan muncul di halaman ini.
+                    </p>
+                </div>
+            @endforelse
+        </div>
+
+    </div>
+</section>
+@endsection

@@ -1,4 +1,5 @@
 
+{{-- Pencari memakai layout publik, pemilik dan admin memakai layout dasbor. --}}
 @extends(auth()->user()->isPencari() ? 'layouts.app' : 'layouts.dashboard')
 
 @section('title', 'Profil Saya - KOSPOINT')
@@ -27,32 +28,30 @@
         </p>
     </div>
 
-{{-- IDENTITAS PENGGUNA --}}
-<section class="mb-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-    <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-5">
-        {{-- AVATAR INISIAL --}}
-        <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-brand-100 text-2xl font-bold text-brand-800">
-            {{ mb_strtoupper(mb_substr($pengguna->name, 0, 1)) }}
-        </div>
+    {{-- IDENTITAS PENGGUNA --}}
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-5">
+            <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-brand-100 text-2xl font-bold text-brand-800">
+                {{ mb_strtoupper(mb_substr($pengguna->name, 0, 1)) }}
+            </div>
 
-        <div>
-            <p class="text-xl font-bold text-slate-900">
-                {{ $pengguna->name }}
-            </p>
+            <div>
+                <p class="text-xl font-bold text-slate-900">
+                    {{ $pengguna->name }}
+                </p>
 
-            <p class="mt-1 text-sm text-slate-500">
-                {{ $pengguna->email }}
-            </p>
+                <p class="mt-1 text-sm text-slate-500">
+                    {{ $pengguna->email }}
+                </p>
 
-            <div class="mt-2">
-                <span class="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                    {{ $namaPeran }}
-                </span>
+                <div class="mt-2">
+                    <span class="inline-flex rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+                        {{ $namaPeran }}
+                    </span>
+                </div>
             </div>
         </div>
-    </div>
-</section>
-
+    </section>
 
     {{-- FORM PROFIL DAN KEAMANAN --}}
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
