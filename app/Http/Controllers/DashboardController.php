@@ -105,7 +105,7 @@ class DashboardController extends Controller
                 ->get(),
 
             'bookingTerbaru' => Booking::where('id_pencari', $idPengguna)
-                ->with(['kos', 'kamar'])
+                ->with(['kamar.kos'])
                 ->latest()
                 ->take(5)
                 ->get(),

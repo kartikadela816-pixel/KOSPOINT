@@ -293,8 +293,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:pencari')->group(function () {
 
          // HALAMAN GABUNGAN ULASAN DAN PENGADUAN
-        Route::get('/pencari/ulasan-laporan', [ReviewController::class, 'pencariGabungan'])
-            ->name('pencari.ulasan-laporan');
+        Route::get('/pencari/ulasan-laporan', [ReportController::class, 'pencariIndex'])
+             ->name('pencari.ulasan-laporan');
 
         // LAPORAN
         Route::get('/laporan', [ReportController::class, 'index'])
